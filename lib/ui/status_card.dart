@@ -8,6 +8,7 @@ import '../models/settings.dart';
 import '../services/vpn_channel.dart';
 import '../state/app_state.dart';
 import 'format.dart';
+import 'country_flag.dart';
 import 'theme.dart';
 
 /// Connected colour; stays green whatever theme colour is picked.
@@ -176,11 +177,22 @@ class _Metrics extends StatelessWidget {
     final ips = state.myIps;
     final connected = state.isConnected;
 
-    Widget ip(String? info) {
+    Widget ip(String? info, {String? countryCode}) {
       final text = ips == null
           ? (state.loadingIps ? '…' : '—')
           : info ?? (state.loadingIps ? '…' : 'Unavailable');
-      return Text(text, maxLines: 1, overflow: TextOverflow.ellipsis);
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (countryCode != null && countryCode.isNotEmpty) ...[
+            CountryFlag(countryCode: countryCode),
+            const SizedBox(width: 5),
+          ],
+          Flexible(
+            child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+        ],
+      );
     }
 
     final refreshIps = state.refreshMyIps;
@@ -188,11 +200,17 @@ class _Metrics extends StatelessWidget {
     // This phone's LAN address (always shown); with LAN connections allowed, other
     // devices use it with port 10808 for the SOCKS/HTTP proxy.
     final lanIp = state.lanIp;
-    final proxy = lanIp != null && state.device.lanSharing ? '$lanIp:10808' : 'Disabled';
+    final proxy = lanIp != null && state.device.lanSharing
+        ? '$lanIp:10808'
+        : 'Disabled';
     final lan = _Metric(
       icon: Symbols.network_node_rounded,
       label: 'Share proxy',
-      value: Text(lanIp != null ? proxy : '—', maxLines: 1, overflow: TextOverflow.ellipsis),
+      value: Text(
+        lanIp != null ? proxy : '—',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
       tooltip: 'Tap to copy',
       onTap: lanIp == null
           ? null
@@ -205,7 +223,7 @@ class _Metrics extends StatelessWidget {
 
     // When disconnected, show local ISP IP/ISP.
     final showLocal = !connected && ips?.hasLocal == true;
-    final localIp = ips?.local?.ip;
+    final local = ips?.local;
     final localIsp = ips?.local?.isp;
 
     final metrics = <Widget>[
@@ -219,7 +237,15 @@ class _Metrics extends StatelessWidget {
       _Metric(
         icon: Symbols.location_on_rounded,
         label: 'My IP',
-        value: ip(showLocal ? localIp : (ips?.other?.ip ?? (twoIps ? null : ips?.cloudflare?.ip))),
+        value: ip(
+          showLocal
+              ? local?.ip
+              : (ips?.other?.ip ?? (twoIps ? null : ips?.cloudflare?.ip)),
+          countryCode: showLocal
+              ? local?.countryCode
+              : (ips?.other?.countryCode ??
+                    (twoIps ? null : ips?.cloudflare?.countryCode)),
+        ),
         onTap: refreshIps,
       ),
       _Metric(
@@ -234,7 +260,10 @@ class _Metrics extends StatelessWidget {
         _Metric(
           icon: Symbols.location_on_rounded,
           label: 'My IP Cloudflare',
-          value: ip(ips?.cloudflare?.ip),
+          value: ip(
+            ips?.cloudflare?.ip,
+            countryCode: ips?.cloudflare?.countryCode,
+          ),
           onTap: refreshIps,
         ),
       );
@@ -277,11 +306,7 @@ class _Metric extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                icon,
-                size: 18,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
+              Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(

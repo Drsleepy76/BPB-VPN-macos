@@ -11,9 +11,9 @@ import 'local_proxy.dart';
 /// (reached through the worker's proxy IP) and one for all other sites.
 /// When disconnected, [local] holds the phone's real ISP IP/ISP.
 class MyIps {
-  final ({String ip, String? isp})? cloudflare;
-  final ({String ip, String? isp})? other;
-  final ({String ip, String? isp})? local;
+  final ({String ip, String? isp, String? countryCode})? cloudflare;
+  final ({String ip, String? isp, String? countryCode})? other;
+  final ({String ip, String? isp, String? countryCode})? local;
   const MyIps({this.cloudflare, this.other, this.local});
 
   /// True when connected (has tunnel exit IPs).
@@ -35,7 +35,9 @@ Future<MyIps> fetchMyIps({required bool connected}) async {
   final uri = Uri.https('ipv4.geojs.io', '/v1/ip/geo.json', {
     'nocache': nocache,
   }).toString();
-  final uriCf = Uri.https('ifconfig.io', '/all.json', {'nocache': nocache}).toString();
+  final uriCf = Uri.https('ifconfig.io', '/all.json', {
+    'nocache': nocache,
+  }).toString();
   try {
     final results = await Future.wait([
       VpnChannel.getMyIp(uriCf),
@@ -48,7 +50,7 @@ Future<MyIps> fetchMyIps({required bool connected}) async {
 }
 
 /// Local ISP IP
-Future<({String ip, String? isp})?> fetchMyIspIp() async {
+Future<({String ip, String? isp, String? countryCode})?> fetchMyIspIp() async {
   try {
     final uri = Uri.https('ipv4.geojs.io', '/v1/ip/geo.json', {
       'nocache': DateTime.now().millisecondsSinceEpoch.toString(),
@@ -61,16 +63,12 @@ Future<({String ip, String? isp})?> fetchMyIspIp() async {
     return (
       ip: data['ip'] as String,
       isp: data['organization_name'] as String?,
+      countryCode: data['country_code'] as String?,
     );
   } catch (_) {
     return null;
   }
 }
-
-/// "DE" → 🇩🇪 (regional indicator symbols).
-String countryFlag(String code) => String.fromCharCodes(
-  code.toUpperCase().codeUnits.map((c) => 0x1F1E6 + c - 0x41),
-);
 
 /// HTTP client that goes through the tunnel when [proxyPort] is set.
 http.Client proxiedClient(

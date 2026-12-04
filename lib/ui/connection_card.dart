@@ -5,10 +5,10 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../models/settings.dart';
 import '../services/chain_proxy.dart';
-import '../services/my_ip.dart';
 import '../services/xray/models.dart';
 import '../state/app_state.dart';
 import 'chip_menu.dart';
+import 'country_flag.dart';
 import 'theme.dart';
 
 /// The connection's settings, above the status card: its type and mode, and where traffic
@@ -38,9 +38,8 @@ class ConnectionCard extends StatelessWidget {
     ExitNode.tor => const ['TCP'],
   };
 
-  static String _regionLabel(String code) => code.isEmpty
-      ? 'Fastest'
-      : '${countryFlag(code)} ${exitRegions[code] ?? code}';
+  static String _regionLabel(String code) =>
+      code.isEmpty ? 'Fastest' : exitRegions[code] ?? code;
 
   @override
   Widget build(BuildContext context) {
@@ -57,10 +56,10 @@ class ConnectionCard extends StatelessWidget {
         state.mode != ConnectionMode.tor &&
         !isServerlessDns;
     final nodes = switch (state.mode) {
-      ConnectionMode.serverless => state.serverlessMode ==
-              ServerlessMode.domainFronting
-          ? [ExitNode.worker, ExitNode.psiphon]
-          : [ExitNode.worker, ExitNode.psiphon, ExitNode.tor],
+      ConnectionMode.serverless =>
+        state.serverlessMode == ServerlessMode.domainFronting
+            ? [ExitNode.worker, ExitNode.psiphon]
+            : [ExitNode.worker, ExitNode.psiphon, ExitNode.tor],
       // The chain proxy is an exit node once there's one the type can carry (Settings → Chain proxies).
       _ => [
         for (final n in ExitNode.values)
@@ -131,7 +130,8 @@ class ConnectionCard extends StatelessWidget {
               duration: _rowAnimation,
               curve: Curves.easeInOut,
               alignment: Alignment.topCenter,
-              child: !isServerlessDns &&
+              child:
+                  !isServerlessDns &&
                       (exit == ExitNode.psiphon || exit == ExitNode.tor)
                   ? _Row(
                       icon: Symbols.location_on_rounded,
@@ -140,6 +140,9 @@ class ConnectionCard extends StatelessWidget {
                         values: ['', ...exitRegions.keys],
                         selected: state.device.exitRegion,
                         label: _regionLabel,
+                        leading: (code) => code.isEmpty
+                            ? const SizedBox.shrink()
+                            : CountryFlag(countryCode: code),
                         onSelected: state.setExitRegion,
                         enabled: !state.isBusy,
                       ),

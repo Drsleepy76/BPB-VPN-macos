@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:ffi' show Abi;
 
-import 'package:bpb/services/my_ip.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -366,17 +365,18 @@ class VpnChannel {
   }
 
   /// Get My IP through the running tunnel.
-  static Future<({String ip, String? isp})?> getMyIp(String url) async {
+  static Future<({String ip, String? isp, String? countryCode})?> getMyIp(
+    String url,
+  ) async {
     final Map<String, dynamic>? geo = _isWindows
         ? await WindowsCore.instance.myIp(url)
         : await _methods.invokeMapMethod<String, String>('getMyIp', {
             'url': url,
           });
     if (geo == null) return null;
-    final flag = countryFlag(geo['country_code'] as String);
     final ip = geo['ip'] as String;
     final isp = geo['organization_name'] as String?;
-    return (ip: '$flag $ip', isp: isp);
+    return (ip: ip, isp: isp, countryCode: geo['country_code'] as String?);
   }
 
   /// The SSH exit's server key (SHA256:…), pinned or learned on its first connection; "" if none.

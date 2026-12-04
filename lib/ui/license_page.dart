@@ -12,7 +12,8 @@ class LicensePageView extends StatelessWidget {
         title: const Text('License'),
         actions: [
           TextButton(
-            onPressed: () => showLicensePage(context: context, applicationName: 'BPB'),
+            onPressed: () =>
+                showLicensePage(context: context, applicationName: 'BPB'),
             child: const Text('Third-party'),
           ),
         ],
@@ -20,7 +21,9 @@ class LicensePageView extends StatelessWidget {
       body: FutureBuilder<String>(
         future: rootBundle.loadString('LICENSE'),
         builder: (context, snapshot) {
-          if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
           return SingleChildScrollView(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -32,8 +35,16 @@ class LicensePageView extends StatelessWidget {
                   'It includes code adapted from BPB-Worker-Panel (GPL-3.0) and uses Xray-core.',
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
+                const SizedBox(height: 12),
+                Text(
+                  'Country flag artwork: Twemoji (jdecked/twemoji), licensed under CC BY 4.0.',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
                 const Divider(height: 32),
-                SelectableText(snapshot.data!, style: const TextStyle(fontFamily: 'monospace', fontSize: 11)),
+                SelectableText(
+                  snapshot.data!,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+                ),
               ],
             ),
           );

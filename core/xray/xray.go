@@ -317,6 +317,19 @@ func (c *Controller) ConfigureSSH(configJSON string) string {
 // Start starts an instance from the JSON config, with the TUN device tunFd (0: none, for proxy
 // mode). Does nothing while one is running.
 func (c *Controller) Start(config string, tunFd int32) error {
+	return c.start(config, tunFd, "")
+}
+
+// StartWithEarlyVerification starts the instance and probes its configured outbound at the
+// same time. This lets desktop TUN setup overlap the first connection check.
+func (c *Controller) StartWithEarlyVerification(config string, tunFd int32, url string) error {
+	if url == "" {
+		return errors.New("verification URL is required")
+	}
+	return c.start(config, tunFd, url)
+}
+
+func (c *Controller) start(config string, tunFd int32, verifyURL string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.instance != nil {
@@ -353,10 +366,19 @@ func (c *Controller) Start(config string, tunFd int32) error {
 			return fmt.Errorf("SSH Failed: %w", err)
 		}
 	}
-	if err := instance.Start(); err != nil {
+	var startErr error
+	if verifyURL == "" {
+		startErr = instance.Start()
+	} else {
+		startErr = startAndVerify(instance, probeOutboundTag, verifyURL)
+	}
+	if startErr != nil {
 		instance.Close()
 		sshServer.Stop()
-		return fmt.Errorf("startup failed: %w", err)
+		if verifyURL != "" {
+			return startErr
+		}
+		return fmt.Errorf("startup failed: %w", startErr)
 	}
 	c.instance = instance
 	c.sshServer = sshServer
@@ -431,7 +453,62 @@ func (c *Controller) MeasureDelay(url string) (int64, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
+	return measureDelay(ctx, instance, outboundTag, url)
+}
 
+func startAndVerify(instance *core.Instance, outboundTag, url string) error {
+	startResult := make(chan error, 1)
+	go func() { startResult <- instance.Start() }()
+
+	probeCtx, cancelProbe := context.WithCancel(context.Background())
+	defer cancelProbe()
+	probeResult := make(chan error, 1)
+	go func() {
+		_, err := measureDelay(probeCtx, instance, outboundTag, url)
+		probeResult <- err
+	}()
+
+	var probeErr error
+	select {
+	case startErr := <-startResult:
+		if startErr != nil {
+			cancelProbe()
+			<-probeResult
+			return fmt.Errorf("startup failed: %w", startErr)
+		}
+		select {
+		case probeErr = <-probeResult:
+		default:
+			cancelProbe()
+			probeErr = <-probeResult
+		}
+	case probeErr = <-probeResult:
+		if probeErr == nil {
+			if startErr := <-startResult; startErr != nil {
+				return fmt.Errorf("startup failed: %w", startErr)
+			}
+			return nil
+		}
+		if startErr := <-startResult; startErr != nil {
+			return fmt.Errorf("startup failed: %w", startErr)
+		}
+	}
+
+	if probeErr != nil {
+		if _, err := measureDelayWithTimeout(instance, outboundTag, url); err != nil {
+			return fmt.Errorf("connection verification failed: %w", err)
+		}
+	}
+	return nil
+}
+
+func measureDelayWithTimeout(instance *core.Instance, outboundTag, url string) (int64, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	return measureDelay(ctx, instance, outboundTag, url)
+}
+
+func measureDelay(ctx context.Context, instance *core.Instance, outboundTag, url string) (int64, error) {
 	transport := &http.Transport{
 		TLSHandshakeTimeout: 6 * time.Second,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -486,7 +563,6 @@ func (c *Controller) GetMyIp(url string) (*MyIp, error) {
 	if instance == nil {
 		return nil, errors.New("not running")
 	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
 

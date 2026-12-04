@@ -213,6 +213,13 @@ func start(controller *xray.Controller, cmd command, startupLog *bytes.Buffer) e
 	err := func() error {
 		log.SetOutput(io.MultiWriter(previousLogOutput, startupLog))
 		defer log.SetOutput(previousLogOutput)
+		if cmd.Verify {
+			return controller.StartWithEarlyVerification(
+				string(cmd.Config),
+				0,
+				"https://www.gstatic.com/generate_204",
+			)
+		}
 		return controller.Start(string(cmd.Config), 0)
 	}()
 	if err != nil {
@@ -220,11 +227,6 @@ func start(controller *xray.Controller, cmd command, startupLog *bytes.Buffer) e
 			return fmt.Errorf("%w\nCore startup log:\n%s", err, detail)
 		}
 		return err
-	}
-	if cmd.Verify {
-		if _, err := controller.MeasureDelay("https://www.gstatic.com/generate_204"); err != nil {
-			return errors.Join(fmt.Errorf("connection verification failed: %w", err), controller.Stop())
-		}
 	}
 	return nil
 }
