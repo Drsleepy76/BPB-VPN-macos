@@ -100,9 +100,18 @@ class CloudflareClient extends http.BaseClient {
     Object? last;
     StackTrace? lastStack;
     for (final route in chain) {
+      final http.Client? client;
       try {
-        final client = await route();
-        if (client == null) continue;
+        client = await route();
+      } catch (e, st) {
+        first ??= e;
+        firstStack ??= st;
+        last = e;
+        lastStack = st;
+        continue;
+      }
+      if (client == null) continue;
+      try {
         return await client.send(copy());
       } catch (e, st) {
         if (!_isTransportError(e)) rethrow;

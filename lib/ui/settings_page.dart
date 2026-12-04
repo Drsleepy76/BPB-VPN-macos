@@ -1484,7 +1484,7 @@ class _UpdateTileState extends State<_UpdateTile> {
     if (download != true || !mounted) return;
     final url = update.downloadUrl ?? update.pageUrl;
     final messenger = ScaffoldMessenger.of(context);
-    if (Platform.isWindows && update.downloadUrl != null) {
+    if (Platform.isWindows && update.downloadUrl?.endsWith('.zip') == true) {
       try {
         final state = AppScope.read(context);
         if (state.isConnected) await state.disconnect();

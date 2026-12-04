@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:flutter/services.dart';
@@ -267,7 +266,7 @@ try {
       'Bypass',
       '-File',
       updater.path,
-      '${pid}',
+      pid.toString(),
       archive.path,
       installDirectory.path,
       Platform.resolvedExecutable,

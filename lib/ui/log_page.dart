@@ -87,17 +87,20 @@ class _LogPageState extends State<LogPage> {
     final available = _logs.keys
         .where((l) => l == 'xray' || (sizes[l] ?? 0) > 0)
         .toList();
-    if (available.join() != _available.join())
+    if (available.join() != _available.join()) {
       setState(() => _available = available);
+    }
     final tail = text.length > 200000
         ? text.substring(text.length - 200000)
         : text;
     var lines = tail.split('\n').where((l) => l.trim().isNotEmpty).toList();
-    if (lines.length > _maxLines)
+    if (lines.length > _maxLines) {
       lines = lines.sublist(lines.length - _maxLines);
+    }
     if (lines.length == _lines.length &&
-        (lines.isEmpty || lines.last == _lines.last))
+        (lines.isEmpty || lines.last == _lines.last)) {
       return;
+    }
     setState(() => _lines = lines);
   }
 

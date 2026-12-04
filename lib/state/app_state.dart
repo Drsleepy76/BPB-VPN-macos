@@ -907,8 +907,9 @@ class AppState extends ChangeNotifier {
     if (ip != lanIp) {
       lanIp = ip;
       notifyListeners();
-      if (!isConnected)
+      if (!isConnected) {
         unawaited(refreshMyIps()); // Refresh local IP on network change
+      }
     }
   }
 

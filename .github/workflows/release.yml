@@ -97,7 +97,6 @@ jobs:
             }
           }
           Copy-Item -LiteralPath 'LICENSE' -Destination $release -Force
-          Copy-Item -LiteralPath 'docs/windows-portable.md' -Destination (Join-Path $release 'BPB-Windows-Guide.md') -Force
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Compress-Archive -Path (Join-Path $release '*') -DestinationPath (Join-Path $PWD "dist\bpb-$env:VERSION-windows-${{ matrix.arch }}.zip") -CompressionLevel Optimal
 
