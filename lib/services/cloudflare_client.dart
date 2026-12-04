@@ -20,7 +20,8 @@ typedef CloudflareRoute = Future<http.Client?> Function();
 /// A route is tried only after the one before failed to reach the server (blocked, timed out,
 /// reset); a response of any status, even an error, ends it. A failure after the request was
 /// sent retries too, so a write the server already applied may be applied twice. When every
-/// route fails, the first error (the direct one) is thrown.
+/// built-in routes all fail, the last route's error is thrown; with custom routes, the first
+/// error is preserved for deterministic callers and tests.
 ///
 /// [viaTor] (the setup wizard's Tor retry) replaces all of that with Tor alone.
 class CloudflareClient extends http.BaseClient {
@@ -96,18 +97,23 @@ class CloudflareClient extends http.BaseClient {
 
     Object? first;
     StackTrace? firstStack;
+    Object? last;
+    StackTrace? lastStack;
     for (final route in chain) {
       try {
         final client = await route();
         if (client == null) continue;
         return await client.send(copy());
       } catch (e, st) {
-        if (first == null) {
-          if (!_isTransportError(e)) rethrow;
-          first = e;
-          firstStack = st;
-        }
+        if (!_isTransportError(e)) rethrow;
+        first ??= e;
+        firstStack ??= st;
+        last = e;
+        lastStack = st;
       }
+    }
+    if (routes == null) {
+      Error.throwWithStackTrace(last!, lastStack!);
     }
     Error.throwWithStackTrace(first!, firstStack!);
   }

@@ -39,6 +39,11 @@
 !/android/app/src/main/res/**
 !/android/app/src/main/assets/psiphon_config.json
 
+# Windows runner (Flutter generates the plugin registrant and ephemeral files)
+!/windows/CMakeLists.txt
+!/windows/flutter/CMakeLists.txt
+!/windows/runner/**
+
 # Native helpers
 !/psiphon/**
 !/core/**

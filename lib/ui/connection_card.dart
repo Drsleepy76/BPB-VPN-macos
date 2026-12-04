@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
@@ -275,7 +277,11 @@ class _ModeSelector extends StatelessWidget {
       );
     }
     return ChipMenu(
-      values: ConnectionVariant.of(state.mode),
+      values: ConnectionVariant.of(state.mode)
+          .where(
+            (v) => !Platform.isWindows || v != ConnectionVariant.browserDialer,
+          )
+          .toList(),
       selected: state.variant,
       label: (v) => v.label(state.mode),
       onSelected: state.setVariant,

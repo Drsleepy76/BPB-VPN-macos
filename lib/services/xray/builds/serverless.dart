@@ -254,7 +254,7 @@ Future<XrayBuild> buildDomainFronting(XrayContext ctx) async {
         ],
       ),
     ],
-    _direct('direct', streamSettings: const StreamSettings(sockopt: _sockopt)),
+    _direct('direct'),
     if (!exit) _direct('redirect-out-h11', redirect: '127.0.0.1:$_h11Port'),
     _direct('redirect-out-h211', redirect: '127.0.0.1:$_h211Port'),
     _repack(

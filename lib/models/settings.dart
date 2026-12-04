@@ -1104,7 +1104,7 @@ class Profile {
 
 // region device
 
-enum AppMode { vpn, proxy }
+enum AppMode { vpn, proxy, systemProxy }
 
 enum PerAppMode { off, include, exclude }
 

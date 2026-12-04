@@ -425,7 +425,9 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
           if (!supported)
             const Padding(
               padding: EdgeInsets.fromLTRB(24, 16, 24, 0),
-              child: Text('Scanning is currently available on Android.'),
+              child: Text(
+                'Scanning is currently available on Android and Windows.',
+              ),
             ),
           const SectionHeader('Scan settings'),
           Card(
@@ -537,9 +539,7 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Symbols.network_check_rounded),
-                  label: Text(
-                    _loadingCidrs ? 'Loading CIDRs…' : 'Start scan',
-                  ),
+                  label: Text(_loadingCidrs ? 'Loading CIDRs…' : 'Start scan'),
                   onPressed: _running || _loadingCidrs || !supported
                       ? null
                       : () => _start(state),

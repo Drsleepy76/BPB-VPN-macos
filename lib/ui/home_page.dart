@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
@@ -36,11 +38,17 @@ class HomePage extends StatelessWidget {
           ],
         ),
         actions: [
-          // VPN: the whole device; Proxy: only apps set to use the local SOCKS/HTTP proxy.
+          // VPN: device traffic; Proxy: configured apps; system proxy: Windows Internet Settings.
           ChipMenu(
-            values: AppMode.values,
+            values: Platform.isWindows
+                ? AppMode.values
+                : const [AppMode.vpn, AppMode.proxy],
             selected: state.device.appMode,
-            label: (v) => v == AppMode.proxy ? 'Proxy mode' : 'VPN mode',
+            label: (v) => switch (v) {
+              AppMode.vpn => 'VPN mode',
+              AppMode.proxy => 'Proxy mode',
+              AppMode.systemProxy => 'Set system proxy',
+            },
             onSelected: state.setAppMode,
             enabled: !state.isBusy,
           ),

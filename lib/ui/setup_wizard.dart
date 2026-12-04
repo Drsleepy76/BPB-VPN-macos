@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -701,7 +702,10 @@ class _InstallStepState extends State<_InstallStep> {
     final theme = Theme.of(context);
     final accounts = widget.token.accounts;
     final failed = _failed.toList();
-    final offerTor = _bridges != null && failed.any((i) => _rows[i]!.network);
+    final offerTor =
+        !Platform.isWindows &&
+        _bridges != null &&
+        failed.any((i) => _rows[i]!.network);
     final List<Widget> buttons;
     if (!_started) {
       buttons = [

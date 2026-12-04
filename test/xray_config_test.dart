@@ -264,6 +264,10 @@ void main() {
     final c = build.config;
     expect(build.probeOutboundTag, 'routing');
     expect((c['inbounds'] as List).first['protocol'], 'tun');
+    expect((c['inbounds'] as List).first['settings'], {
+      'name': 'xray0',
+      'MTU': 1500,
+    });
     final proxy = (c['outbounds'] as List).first as Map;
     expect(proxy['tag'], 'proxy-1');
     expect(proxy['protocol'], 'vless');
@@ -282,6 +286,53 @@ void main() {
     expect(rules.last['balancerTag'], 'all-proxies');
     dump('worker_best', c);
   });
+
+  test('direct outbound omits stream settings', () async {
+    final builds = [
+      await builder({}).build(ConnectionMode.worker),
+      await builder({}, {
+        'connection': {'serverlessMode': 'domainFronting'},
+      }).build(ConnectionMode.serverless),
+    ];
+    for (final build in builds) {
+      final direct = (build.config['outbounds'] as List)
+          .cast<Map>()
+          .singleWhere((outbound) => outbound['tag'] == 'direct');
+      expect(direct.containsKey('streamSettings'), isFalse);
+    }
+  });
+
+  test(
+    'Windows TUN uses system routes and blocks traffic outside the tunnel',
+    () async {
+      final config = await XrayConfigBuilder(
+        const Profile(),
+        const DeviceSettings(),
+        isWindows: true,
+        worker: worker,
+        uuid: uuid,
+        resolver: fakeResolve,
+      ).build(ConnectionMode.worker);
+      final tun = (config.config['inbounds'] as List).first as Map;
+      expect(tun['tag'], 'tun-in');
+      expect(tun['sniffing'], {
+        'enabled': true,
+        'routeOnly': true,
+        'destOverride': ['http', 'tls'],
+      });
+      expect(tun['settings'], {
+        'name': 'bpb',
+        'MTU': 1500,
+        'gateway': ['10.0.0.1/16', 'fc00::1/64'],
+        'dns': ['10.0.0.2'],
+        'autoSystemRoutingTable': ['0.0.0.0/0', '::/0'],
+        'autoSystemWfpBlockLeak': ['allexceptlan'],
+        'autoOutboundsInterface': 'auto',
+      });
+      final rules = config.config['routing']['rules'] as List;
+      expect(rules.first['inboundTag'], ['tun-in', 'mixed-in']);
+    },
+  );
 
   test('routing strategy defaults to AsIs with matching catch-all rules', () async {
     final configs = [

@@ -235,12 +235,18 @@ class AppState extends ChangeNotifier {
       ConnectionMode.warp => device.warpVariant,
       _ => null,
     };
+    if (Platform.isWindows && name == ConnectionVariant.browserDialer.name) {
+      return ConnectionVariant.normal;
+    }
     return ConnectionVariant.values.asNameMap()[name] ??
         ConnectionVariant.normal;
   }
 
-  /// Proxy mode: only the local SOCKS/HTTP proxy, no VPN.
-  bool get proxyMode => device.appMode == AppMode.proxy;
+  /// Proxy modes use the local SOCKS/HTTP proxy without a device-wide VPN tunnel.
+  bool get proxyMode => device.appMode != AppMode.vpn;
+
+  /// Windows: also sets the system proxy while connected.
+  bool get systemProxyMode => device.appMode == AppMode.systemProxy;
 
   void setMode(ConnectionMode value) =>
       write('device.connection.type', value.name);
@@ -326,6 +332,7 @@ class AppState extends ChangeNotifier {
   XrayConfigBuilder get builder => XrayConfigBuilder(
     profile,
     device,
+    isWindows: Platform.isWindows,
     worker: worker,
     uuid: workerUuid,
     defaultPrivateDnsServers: defaultPrivateDnsServers,
@@ -339,6 +346,13 @@ class AppState extends ChangeNotifier {
   // region init
 
   Future<void> init() async {
+    if (Platform.isWindows) {
+      try {
+        await VpnChannel.recoverSystemProxy();
+      } catch (error) {
+        debugPrint('Could not restore the previous Windows proxy: $error');
+      }
+    }
     _prefs = await SharedPreferences.getInstance();
     _stored = Profile.fromJson(_decodeMap(_prefs.getString(_kProfile)))
         .updated('vless', null);
@@ -538,11 +552,14 @@ class AppState extends ChangeNotifier {
     error = event.error;
     connectedAt = event.connectedAt;
     exitDetail = event.detail;
-    if (error != null && error!.contains(_sshKeyChanged) && profile.ssh.hostKey.isNotEmpty) {
+    if (error != null &&
+        error!.contains(_sshKeyChanged) &&
+        profile.ssh.hostKey.isNotEmpty) {
       // The server presented another key (rebuilt or replaced): forget the old one, so the next
       // connection trusts the new key.
       _storeSshHostKey(null);
-      error = "The SSH server's key changed. Connect again to trust the new key.";
+      error =
+          "The SSH server's key changed. Connect again to trust the new key.";
     }
     if (status == VpnStatus.connected) {
       _startTrafficTimer();
@@ -639,7 +656,8 @@ class AppState extends ChangeNotifier {
             'Worker is updating. Wait for the update to finish.',
           );
         }
-        final err = deployErrors[deploymentKey(current.account, current.deployment)];
+        final err =
+            deployErrors[deploymentKey(current.account, current.deployment)];
         throw StateError(
           err != null
               ? 'Worker update failed ($err). Update it first: Settings → Cloudflare accounts.'
@@ -712,11 +730,13 @@ class AppState extends ChangeNotifier {
           XrayConfigBuilder.exitLabel(ExitNode.values.byName(exit)),
         if (proxyMode) 'Proxy',
       ].join(' · '),
-      perAppMode: device.perAppMode.name,
-      apps: device.perAppApps,
+      perAppMode: Platform.isWindows ? 'off' : device.perAppMode.name,
+      apps: Platform.isWindows ? const [] : device.perAppApps,
       mtu: device.mtu,
-      appendHttpProxy: device.appendHttpProxy,
+      // Append-HTTP-proxy is removed from the VPN options.
+      appendHttpProxy: false,
       proxyOnly: proxyMode,
+      systemProxy: systemProxyMode,
       exit: exit,
       exitDirect: exitType != null,
       exitRegion: dnsMode ? '' : device.exitRegion,
@@ -831,7 +851,11 @@ class AppState extends ChangeNotifier {
   }
 
   /// Adds scan results to the selected protocol's existing endpoint setting.
-  int installScannedIPs(List<String> ips, {required String protocol, required int port}) {
+  int installScannedIPs(
+    List<String> ips, {
+    required String protocol,
+    required int port,
+  }) {
     final path = switch (protocol) {
       'vless' => 'vless.cleanIps',
       'warp' => 'warp.endpoints',
@@ -843,7 +867,10 @@ class AppState extends ChangeNotifier {
       if (protocol == 'vless') return ip;
       return ip.contains(':') ? '[$ip]:$port' : '$ip:$port';
     });
-    final added = values.where((value) => !current.contains(value)).toSet().toList();
+    final added = values
+        .where((value) => !current.contains(value))
+        .toSet()
+        .toList();
     if (added.isNotEmpty) write(path, [...current, ...added]);
     return added.length;
   }
@@ -880,7 +907,8 @@ class AppState extends ChangeNotifier {
     if (ip != lanIp) {
       lanIp = ip;
       notifyListeners();
-      if (!isConnected) unawaited(refreshMyIps()); // Refresh local IP on network change
+      if (!isConnected)
+        unawaited(refreshMyIps()); // Refresh local IP on network change
     }
   }
 

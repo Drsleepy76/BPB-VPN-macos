@@ -59,16 +59,37 @@ class Tun extends Inbound {
     super.sniffing,
     required this.name,
     required this.mtu,
+    this.gateway = const [],
+    this.dns = const [],
+    this.autoSystemRoutingTable = const [],
+    this.autoSystemWfpBlockLeak = const [],
+    this.autoOutboundsInterface,
   });
 
   final String name;
   final int mtu;
+  final List<String> gateway;
+  final List<String> dns;
+  final List<String> autoSystemRoutingTable;
+  final List<String> autoSystemWfpBlockLeak;
+  final String? autoOutboundsInterface;
 
   @override
   String get protocol => 'tun';
 
   @override
-  Map<String, dynamic> get settings => {'name': name, 'MTU': mtu};
+  Map<String, dynamic> get settings => {
+    'name': name,
+    'MTU': mtu,
+    if (gateway.isNotEmpty) 'gateway': gateway,
+    if (dns.isNotEmpty) 'dns': dns,
+    if (autoSystemRoutingTable.isNotEmpty)
+      'autoSystemRoutingTable': autoSystemRoutingTable,
+    if (autoSystemWfpBlockLeak.isNotEmpty)
+      'autoSystemWfpBlockLeak': autoSystemWfpBlockLeak,
+    if (autoOutboundsInterface != null)
+      'autoOutboundsInterface': autoOutboundsInterface,
+  };
 }
 
 /// SOCKS and HTTP on one port, with password auth when [account] is given.

@@ -33,6 +33,7 @@ class XrayConfigBuilder {
   final List<String> defaultPrivateDnsServers;
   final HostResolver resolver;
   final Random _random;
+  final bool isWindows;
 
   XrayConfigBuilder(
     this.profile,
@@ -40,6 +41,7 @@ class XrayConfigBuilder {
     this.worker,
     this.uuid,
     this.defaultPrivateDnsServers = const [],
+    this.isWindows = false,
     HostResolver? resolver,
     Random? random,
   }) : resolver = resolver ?? systemResolve,
@@ -59,6 +61,7 @@ class XrayConfigBuilder {
     resolver: resolver,
     random: _random,
     mode: mode,
+    isWindows: isWindows,
     exit: exit,
     exitType: exitType,
   );

@@ -22,6 +22,9 @@ class XrayContext {
   /// The connection type being built.
   final ConnectionMode mode;
 
+  /// Whether this build targets the Windows system TUN rather than Android's VpnService TUN.
+  final bool isWindows;
+
   /// The exit for the connection being built (see [exitFor]).
   final ExitNode exit;
 
@@ -38,6 +41,7 @@ class XrayContext {
     this.uuid,
     this.defaultPrivateDnsServers = const [],
     this.mode = ConnectionMode.worker,
+    this.isWindows = false,
     this.exit = ExitNode.worker,
     this.exitType = false,
   });

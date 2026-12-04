@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'windows_core.dart';
+
 enum ScanProtocol { vless, warp, masqueH2, masqueH3 }
 
 extension ScanProtocolLabels on ScanProtocol {
@@ -71,18 +73,24 @@ class ScannerChannel {
   static const _methods = MethodChannel('bpb/core');
   static const _events = EventChannel('bpb/scanner');
 
-  static Stream<ScannerEvent> get events =>
-      _events.receiveBroadcastStream().map(
-        (event) => ScannerEvent.fromJson(
-          Map<String, dynamic>.from(jsonDecode(event as String) as Map),
-        ),
-      );
+  static bool get _isWindows =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+
+  static Stream<ScannerEvent> get events => _isWindows
+      ? WindowsCore.instance.scannerEvents.map(ScannerEvent.fromJson)
+      : _events.receiveBroadcastStream().map(
+          (event) => ScannerEvent.fromJson(
+            Map<String, dynamic>.from(jsonDecode(event as String) as Map),
+          ),
+        );
 
   static bool get isSupported =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android || _isWindows);
 
   static Future<void> start(Map<String, dynamic> options) async {
     _requirePlatform();
+    if (_isWindows) return WindowsCore.instance.startScanner(options);
     final error = await _methods.invokeMethod<String>('scannerStart', {
       'config': jsonEncode(options),
     });
@@ -92,6 +100,7 @@ class ScannerChannel {
   /// geoip:cloudflare from the geoip.dat Xray routes with, one CIDR per line.
   static Future<String> vlessCidrs() async {
     _requirePlatform();
+    if (_isWindows) return WindowsCore.instance.scannerCidrs();
     return await _methods.invokeMethod<String>('scannerCidrs') ?? '';
   }
 
@@ -101,6 +110,7 @@ class ScannerChannel {
 
   static Future<void> _call(String method) async {
     _requirePlatform();
+    if (_isWindows) return WindowsCore.instance.scannerControl(method);
     final error = await _methods.invokeMethod<String>(method);
     if (error != null && error.isNotEmpty) throw StateError(error);
   }
@@ -108,7 +118,7 @@ class ScannerChannel {
   static void _requirePlatform() {
     if (!isSupported) {
       throw UnsupportedError(
-        'Cloudflare scanning is currently available on Android only.',
+        'Cloudflare scanning is currently available on Android and Windows only.',
       );
     }
   }

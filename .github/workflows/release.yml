@@ -1,4 +1,4 @@
-# Builds and publishes split and universal APKs. Run it manually from the Actions tab.
+# Builds and publishes Android APKs and desktop archives. Run manually from Actions.
 # The release tag is v<version> from pubspec.yaml (version: 1.2.3 gives tag v1.2.3).
 #
 # Add KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD under
@@ -17,7 +17,99 @@ permissions:
   contents: write
 
 jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux rows can be added after its native app backend is implemented.
+          # Android keeps its existing ABI-split release job below.
+          - os: windows
+            arch: x64
+            runner: windows-latest
+          - os: windows
+            arch: arm64
+            runner: windows-11-arm
+    runs-on: ${{ matrix.runner }}
+    env:
+      DESKTOP_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version from pubspec.yaml
+        shell: pwsh
+        run: |
+          $line = Select-String -Path pubspec.yaml -Pattern '^version:' | Select-Object -First 1
+          $match = [regex]::Match([string]$line.Line, '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)(?:\+\d+)?\s*$')
+          if (-not $match.Success) {
+            throw "Could not read release version from pubspec.yaml: $($line.Line)"
+          }
+          "VERSION=$($match.Groups[1].Value)" >> $env:GITHUB_ENV
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+          cache: true
+
+      - name: Enable Windows desktop and resolve packages
+        run: |
+          flutter config --enable-windows-desktop
+          flutter pub get --enforce-lockfile
+
+      - name: Fetch geo data and setup wizard bridges
+        shell: bash
+        run: |
+          bash scripts/fetch_geo.sh
+          bash scripts/fetch_tor_bridges.sh
+
+      - name: Build Flutter Windows ${{ matrix.arch }} runner
+        run: flutter build windows --release --no-pub
+
+      - name: Build Windows Psiphon
+        shell: pwsh
+        run: ./scripts/build_psiphon.ps1 -Architecture $env:DESKTOP_ARCH
+
+      - name: Fetch Windows Tor bundle
+        shell: pwsh
+        run: ./scripts/fetch_tor.ps1 -Architecture $env:DESKTOP_ARCH
+
+      - name: Fetch and verify Wintun
+        shell: pwsh
+        run: ./scripts/fetch_wintun.ps1 -Architecture $env:DESKTOP_ARCH
+
+      - name: Build and stage the Windows core
+        shell: pwsh
+        run: ./scripts/build_core.ps1 -Architecture $env:DESKTOP_ARCH
+
+      - name: Package portable Windows ${{ matrix.arch }} release
+        shell: pwsh
+        run: |
+          $release = Join-Path $PWD 'build\windows\${{ matrix.arch }}\runner\Release'
+          foreach ($name in @('bpb.exe', 'bpb-core.exe', 'wintun.dll', 'wintun-LICENSE.txt', 'geoip.dat', 'geosite.dat', 'psiphon_config.json', 'bpb-psiphon.exe', 'tor-expert', 'data', 'flutter_windows.dll')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $release $name))) {
+              throw "Windows release is missing required file: $name"
+            }
+          }
+          Copy-Item -LiteralPath 'LICENSE' -Destination $release -Force
+          Copy-Item -LiteralPath 'docs/windows-portable.md' -Destination (Join-Path $release 'BPB-Windows-Guide.md') -Force
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path (Join-Path $release '*') -DestinationPath (Join-Path $PWD "dist\bpb-$env:VERSION-windows-${{ matrix.arch }}.zip") -CompressionLevel Optimal
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}-dist
+          path: dist/bpb-*-windows-${{ matrix.arch }}.zip
+          if-no-files-found: error
+          retention-days: 7
+
   release:
+    needs: desktop
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -132,8 +224,15 @@ jobs:
           fi
           cp "$apk" "dist/bpb-$VERSION-universal.apk"
 
-      - name: Generate APK SHA-256 checksums
-        run: sha256sum dist/bpb-*.apk > dist/SHA256SUMS
+      - name: Download Windows archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: windows-*-dist
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA-256 checksums
+        run: sha256sum dist/bpb-* > dist/SHA256SUMS
 
       - uses: softprops/action-gh-release@v2
         with:
@@ -143,4 +242,5 @@ jobs:
           prerelease: ${{ inputs.prerelease }}
           files: |
             dist/*.apk
+            dist/*.zip
             dist/SHA256SUMS

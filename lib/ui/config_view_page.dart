@@ -23,8 +23,12 @@ class _ConfigViewPageState extends State<ConfigViewPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _config ??= AppScope.of(context).buildConfig().then(
-      (build) => const JsonEncoder.withIndent('  ').convert(build.config),
+    final state = AppScope.of(context);
+    final proxyOnly = state.proxyMode;
+    _config ??= state.buildConfig().then(
+      (build) => const JsonEncoder.withIndent('  ').convert(
+        VpnChannel.configForDisplay(build.config, proxyOnly: proxyOnly),
+      ),
     );
   }
 
@@ -47,9 +51,8 @@ class _ConfigViewPageState extends State<ConfigViewPage> {
                 );
                 if (!context.mounted) return;
                 if (where != null) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text('Saved to $where')),
-                  );
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text('Saved to $where')));
                 }
               } on PlatformException catch (e) {
                 if (!context.mounted) return;

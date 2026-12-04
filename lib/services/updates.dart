@@ -12,10 +12,20 @@ class AppUpdate {
   /// The release page.
   final String pageUrl;
 
-  /// The APK for this phone's ABI, or null if the release has none (then [pageUrl]).
+  /// Matching release download (APK or Windows archive), or null if none is published.
+  final String? downloadUrl;
+
+  /// Backward-compatible Android name used by existing callers.
   final String? apkUrl;
 
-  const AppUpdate({required this.version, required this.notes, required this.pageUrl, this.apkUrl});
+  const AppUpdate({
+    required this.version,
+    required this.notes,
+    required this.pageUrl,
+    String? downloadUrl,
+    String? apkUrl,
+  }) : downloadUrl = downloadUrl ?? apkUrl,
+       apkUrl = apkUrl ?? downloadUrl;
 }
 
 class UpdateException implements Exception {
@@ -27,22 +37,29 @@ class UpdateException implements Exception {
 }
 
 /// Checks the repository's latest release (drafts and pre-releases aren't "latest") against
-/// the installed version. Releases are tagged vX.Y.Z and carry one APK per ABI, named
-/// `bpb-X.Y.Z-<abi>.apk` (see .github/workflows/release.yml).
+/// the installed version. Android releases carry APKs per ABI; Windows releases carry a
+/// architecture-specific Windows ZIP archives.
 class UpdateChecker {
   static const repository = 'bia-pain-bache/BPB-VPN';
-  static const _latest = 'https://api.github.com/repos/$repository/releases/latest';
+  static const _latest =
+      'https://api.github.com/repos/$repository/releases/latest';
 
   final http.Client client;
   const UpdateChecker(this.client);
 
   /// The newer release, or null when [installed] is the latest. [abis]: the phone's, preferred
-  /// first.
-  Future<AppUpdate?> check({required String installed, required List<String> abis}) async {
+  /// first. Windows passes `windows-x64` or `windows-arm64`.
+  Future<AppUpdate?> check({
+    required String installed,
+    required List<String> abis,
+  }) async {
     final http.Response res;
     try {
       res = await client
-          .get(Uri.parse(_latest), headers: {'Accept': 'application/vnd.github+json'})
+          .get(
+            Uri.parse(_latest),
+            headers: {'Accept': 'application/vnd.github+json'},
+          )
           .timeout(const Duration(seconds: 20));
     } catch (e) {
       throw UpdateException("Can't reach GitHub: $e");
@@ -64,19 +81,21 @@ class UpdateChecker {
     final version = '${json['tag_name'] ?? ''}'.replaceFirst(RegExp('^v'), '');
     if (compareVersions(version, installed) <= 0) return null;
     final assets = (json['assets'] as List? ?? const []).whereType<Map>();
-    String? apkUrl;
+    String? downloadUrl;
     for (final abi in abis) {
-      apkUrl = assets
-          .where((a) => '${a['name']}'.endsWith('-$abi.apk'))
+      final suffix = abi.startsWith('windows-') ? '-$abi.zip' : '-$abi.apk';
+      downloadUrl = assets
+          .where((a) => '${a['name']}'.endsWith(suffix))
           .map((a) => '${a['browser_download_url']}')
           .firstOrNull;
-      if (apkUrl != null) break;
+      if (downloadUrl != null) break;
     }
     return AppUpdate(
       version: version,
       notes: '${json['body'] ?? ''}'.trim(),
-      pageUrl: '${json['html_url'] ?? 'https://github.com/$repository/releases'}',
-      apkUrl: apkUrl,
+      pageUrl:
+          '${json['html_url'] ?? 'https://github.com/$repository/releases'}',
+      downloadUrl: downloadUrl,
     );
   }
 }
@@ -84,7 +103,12 @@ class UpdateChecker {
 /// Compares "X.Y.Z" versions numerically (missing or non-numeric parts count as 0); anything
 /// after a "+" or "-" (build number, pre-release) is ignored.
 int compareVersions(String a, String b) {
-  List<int> parts(String v) => v.split(RegExp(r'[+-]')).first.split('.').map((p) => int.tryParse(p) ?? 0).toList();
+  List<int> parts(String v) => v
+      .split(RegExp(r'[+-]'))
+      .first
+      .split('.')
+      .map((p) => int.tryParse(p) ?? 0)
+      .toList();
   final pa = parts(a), pb = parts(b);
   for (var i = 0; i < 3; i++) {
     final x = i < pa.length ? pa[i] : 0, y = i < pb.length ? pb[i] : 0;

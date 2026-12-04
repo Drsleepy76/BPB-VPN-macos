@@ -16,12 +16,13 @@ List<Rule> buildRoutingRules(
   final routing = ctx.profile.routing;
   final isServerlessPacket = ctx.isSlPacket;
   final isServerlessDns = ctx.isSlDns;
+  final tunTag = ctx.isWindows ? 'tun-in' : 'tun';
   final rules = <Rule>[
-    Rule(inboundTag: ['tun', 'mixed-in'], port: 53, outboundTag: dnsOutbound),
+    Rule(inboundTag: [tunTag, 'mixed-in'], port: 53, outboundTag: dnsOutbound),
   ];
 
   final outTag = isBalancer ? 'all-proxies' : 'proxy';
-  final inboundTag = ctx.frontedExit ? ['tun', 'mixed-in'] : null;
+  final inboundTag = ctx.frontedExit ? [tunTag, 'mixed-in'] : null;
   // Through the connection itself: the remote DNS over VLESS / WARP (also with a Psiphon / Tor
   // exit, like BPB with a chain proxy, since the connection is up first), and Psiphon / Tor
   // reaching their servers as an exit (Serverless: with fragment).

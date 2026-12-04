@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +13,7 @@ import '../services/cloudflare_api.dart';
 import '../services/scanner_channel.dart';
 import '../services/updates.dart';
 import '../services/vpn_channel.dart';
+import '../services/windows_platform.dart';
 import '../services/xray/xray_config_builder.dart';
 import '../state/app_state.dart';
 import 'cf_accounts_page.dart';
@@ -190,18 +192,6 @@ class SettingsPage extends StatelessWidget {
                   validator: validateProxyPassword,
                 ),
               ],
-              FutureBuilder<bool>(
-                future: VpnChannel.supportsAppendHttpProxy,
-                builder: (context, snapshot) => snapshot.data == true
-                    ? const SwitchPref(
-                        'device.appendHttpProxy',
-                        'Add HTTP proxy to VPN',
-                        icon: Symbols.http_rounded,
-                        subtitle:
-                            'Use proxy directly for supported apps, browsers',
-                      )
-                    : const SizedBox.shrink(),
-              ),
               const IntPref(
                 'device.mtu',
                 'VPN MTU',
@@ -209,21 +199,22 @@ class SettingsPage extends StatelessWidget {
                 min: 1280,
                 max: 9000,
               ),
-              ListTile(
-                leading: const Icon(Symbols.apps_rounded),
-                title: const Text('Per-app proxy'),
-                subtitle: Text(switch (d.perAppMode) {
-                  PerAppMode.include =>
-                    'Proxy selected apps (${d.perAppApps.length})',
-                  PerAppMode.exclude =>
-                    'Exclude selected apps (${d.perAppApps.length})',
-                  PerAppMode.off => 'Proxy all apps',
-                }),
-                trailing: const Icon(Symbols.chevron_right_rounded),
-                onTap: () => Navigator.of(
-                  context,
-                ).push(MaterialPageRoute(builder: (_) => const PerAppPage())),
-              ),
+              if (!Platform.isWindows)
+                ListTile(
+                  leading: const Icon(Symbols.apps_rounded),
+                  title: const Text('Per-app proxy'),
+                  subtitle: Text(switch (d.perAppMode) {
+                    PerAppMode.include =>
+                      'Proxy selected apps (${d.perAppApps.length})',
+                    PerAppMode.exclude =>
+                      'Exclude selected apps (${d.perAppApps.length})',
+                    PerAppMode.off => 'Proxy all apps',
+                  }),
+                  trailing: const Icon(Symbols.chevron_right_rounded),
+                  onTap: () => Navigator.of(
+                    context,
+                  ).push(MaterialPageRoute(builder: (_) => const PerAppPage())),
+                ),
             ],
           ),
 
@@ -670,11 +661,12 @@ class SettingsPage extends StatelessWidget {
           ),
 
           const SectionHeader('Import / Export'),
-          const SettingsCard(
+          SettingsCard(
             children: [
-              _ExportSettingsTile(download: false),
-              _ImportSettingsTile(),
-              _ExportSettingsTile(download: true),
+              if (!Platform.isWindows)
+                const _ExportSettingsTile(download: false),
+              const _ImportSettingsTile(),
+              const _ExportSettingsTile(download: true),
             ],
           ),
 
@@ -1038,7 +1030,11 @@ class _MitmCaTileState extends State<_MitmCaTile> {
     try {
       final saved = await state.installMitmCa();
       if (saved != null) {
-        messenger.showSnackBar(SnackBar(content: Text('Saved to $saved')));
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(Platform.isWindows ? saved : 'Saved to $saved'),
+          ),
+        );
       }
     } catch (e) {
       messenger.showSnackBar(
@@ -1486,8 +1482,29 @@ class _UpdateTileState extends State<_UpdateTile> {
       ),
     );
     if (download != true || !mounted) return;
-    final url = update.apkUrl ?? update.pageUrl;
+    final url = update.downloadUrl ?? update.pageUrl;
     final messenger = ScaffoldMessenger.of(context);
+    if (Platform.isWindows && update.downloadUrl != null) {
+      try {
+        final state = AppScope.read(context);
+        if (state.isConnected) await state.disconnect();
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Downloading update. BPB will restart when ready.'),
+          ),
+        );
+        await WindowsPlatform.installPortableUpdate(url);
+      } on PlatformException catch (e) {
+        messenger.showSnackBar(
+          SnackBar(content: Text(e.message ?? 'Could not install the update.')),
+        );
+      } catch (e) {
+        messenger.showSnackBar(
+          SnackBar(content: Text('Could not install the update: $e')),
+        );
+      }
+      return;
+    }
     if (!await VpnChannel.openUrl(url)) {
       await Clipboard.setData(ClipboardData(text: url));
       messenger.showSnackBar(
@@ -1636,7 +1653,9 @@ class _ExportSettingsTile extends StatelessWidget {
     title: Text(download ? 'Export settings' : 'Share settings'),
     subtitle: Text(
       download
-          ? 'Save settings file to Downloads'
+          ? (Platform.isWindows
+                ? 'Choose where to save the settings file'
+                : 'Save settings file to Downloads')
           : 'Send settings file to other users',
     ),
     onTap: () => _export(context),
