@@ -52,11 +52,20 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
   @override
   void dispose() {
     _events?.cancel();
+    // Leaving the page ends the scan: nothing would show its progress or results again.
+    if (_running) unawaited(_stopQuietly());
     _probeCount.dispose();
     _outputCount.dispose();
     _attemptInterval.dispose();
     _probeInterval.dispose();
     super.dispose();
+  }
+
+  /// Stops the scan without caring about the outcome (the page is gone).
+  static Future<void> _stopQuietly() async {
+    try {
+      await ScannerChannel.stop();
+    } catch (_) {}
   }
 
   Future<void> _loadCidrs() async {
@@ -299,6 +308,8 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
     );
     try {
       await ScannerChannel.start(options);
+      // The page was left while the scan was starting: dispose had nothing to stop yet.
+      if (!mounted) unawaited(_stopQuietly());
     } catch (error) {
       await _events?.cancel();
       _events = null;
