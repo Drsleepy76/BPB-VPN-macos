@@ -20,14 +20,29 @@ jobs:
   core:
     uses: ./.github/workflows/core.yml
 
+  psiphon:
+    uses: ./.github/workflows/psiphon.yml
+
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: version
+        run: python scripts/read_version.py
+
   desktop:
-    needs: core
+    needs: [core, psiphon, version]
     strategy:
       fail-fast: false
       matrix:
         include:
           # Linux rows can be added after its native app backend is implemented.
-          # Android keeps its existing ABI-split release job below.
+          # Android keeps its own ABI-split build job below.
           - os: windows
             arch: x64
             runner: windows-latest
@@ -36,24 +51,27 @@ jobs:
             runner: windows-11-arm
     runs-on: ${{ matrix.runner }}
     env:
-      DESKTOP_ARCH: ${{ matrix.arch }}
+      VERSION: ${{ needs.version.outputs.version }}
+
     steps:
       - uses: actions/checkout@v4
 
-      - name: Read version from pubspec.yaml
-        shell: pwsh
-        run: |
-          $line = Select-String -Path pubspec.yaml -Pattern '^version:' | Select-Object -First 1
-          $match = [regex]::Match([string]$line.Line, '^version:\s*([0-9]+\.[0-9]+\.[0-9]+)(?:\+\d+)?\s*$')
-          if (-not $match.Success) {
-            throw "Could not read release version from pubspec.yaml: $($line.Line)"
-          }
-          "VERSION=$($match.Groups[1].Value)" >> $env:GITHUB_ENV
+      # The Flutter build bundles assets/tor/, and staging copies the geo data next to the core.
+      - name: Fetch geo data
+        run: python scripts/fetch_geo.py
 
-      - uses: actions/setup-go@v5
+      - name: Fetch Tor bridges
+        run: python scripts/fetch_tor_bridges.py
+
+      - uses: actions/setup-node@v4
         with:
-          go-version: stable
-          cache: false
+          node-version: lts/*
+
+      - name: Minify worker
+        working-directory: worker
+        run: |
+          npm install --no-package-lock --no-audit --no-fund
+          npm run minify
 
       - uses: subosito/flutter-action@v2
         with:
@@ -66,22 +84,11 @@ jobs:
           flutter config --enable-windows-desktop
           flutter pub get --enforce-lockfile
 
-      - name: Fetch geo data and setup wizard bridges
-        shell: bash
-        run: |
-          bash scripts/fetch_geo.sh
-          bash scripts/fetch_tor_bridges.sh
-
       - name: Build Flutter Windows ${{ matrix.arch }} runner
         run: flutter build windows --release --no-pub
 
-      - name: Build Windows Psiphon
-        shell: pwsh
-        run: ./scripts/build_psiphon.ps1 -Architecture $env:DESKTOP_ARCH
-
       - name: Fetch Windows Tor bundle
-        shell: pwsh
-        run: ./scripts/fetch_tor.ps1 -Architecture $env:DESKTOP_ARCH
+        run: python scripts/fetch_tor.py windows --arch ${{ matrix.arch }}
 
       - name: BPB core with Wintun (built by the Core workflow)
         uses: actions/download-artifact@v4
@@ -89,22 +96,14 @@ jobs:
           name: core-windows-${{ matrix.arch }}
           path: dist/core/windows-${{ matrix.arch }}
 
-      - name: Stage the Windows release
-        shell: pwsh
-        run: ./scripts/stage_windows.ps1 -Architecture $env:DESKTOP_ARCH
+      - name: Psiphon (built by the Psiphon workflow)
+        uses: actions/download-artifact@v4
+        with:
+          name: psiphon-windows-${{ matrix.arch }}
+          path: dist/psiphon/windows-${{ matrix.arch }}
 
-      - name: Package portable Windows ${{ matrix.arch }} release
-        shell: pwsh
-        run: |
-          $release = Join-Path $PWD 'build\windows\${{ matrix.arch }}\runner\Release'
-          foreach ($name in @('bpb.exe', 'bpb-core.exe', 'wintun.dll', 'wintun-LICENSE.txt', 'geoip.dat', 'geosite.dat', 'psiphon_config.json', 'bpb-psiphon.exe', 'tor-expert', 'data', 'flutter_windows.dll')) {
-            if (-not (Test-Path -LiteralPath (Join-Path $release $name))) {
-              throw "Windows release is missing required file: $name"
-            }
-          }
-          Copy-Item -LiteralPath 'LICENSE' -Destination $release -Force
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path (Join-Path $release '*') -DestinationPath (Join-Path $PWD "dist\bpb-$env:VERSION-windows-${{ matrix.arch }}.zip") -CompressionLevel Optimal
+      - name: Stage and package Windows ${{ matrix.arch }} release
+        run: python scripts/package_windows.py --arch ${{ matrix.arch }}
 
       - uses: actions/upload-artifact@v4
         with:
@@ -113,21 +112,20 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  release:
-    needs: [core, desktop]
+  android:
+    needs: [core, psiphon, version]
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+
     steps:
       - uses: actions/checkout@v4
 
-      - name: Read version from pubspec.yaml
-        run: |
-          version=$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml | tr -d '[:space:]')
-          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::Could not read a x.y.z version from pubspec.yaml (got '$version')"
-            exit 1
-          fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "Releasing v$version"
+      - name: Fetch geo data
+        run: python scripts/fetch_geo.py
+
+      - name: Fetch Tor bridges
+        run: python scripts/fetch_tor_bridges.py
 
       - uses: actions/setup-java@v4
         with:
@@ -138,24 +136,11 @@ jobs:
         with:
           node-version: lts/*
 
-      - uses: actions/setup-go@v5
-        with:
-          go-version: stable
-          cache: false
-
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.47.7
           channel: stable
           cache: true
-
-      - name: Psiphon tunnel core (built from source with the NDK)
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
-        run: bash scripts/build_psiphon.sh
-
-      - name: Tor and lyrebird (Tor Project's expert bundles, hash-checked)
-        run: bash scripts/fetch_tor.sh
 
       - name: BPB core (built by the Core workflow)
         uses: actions/download-artifact@v4
@@ -163,22 +148,21 @@ jobs:
           name: core-android
           path: android/app/libs
 
-      - name: Free Go build cache before APK packaging
-        run: |
-          go clean -cache -modcache
-          df -h /
+      - name: Psiphon (built by the Psiphon workflow)
+        uses: actions/download-artifact@v4
+        with:
+          pattern: psiphon-android-*
+          path: android/app/src/main/jniLibs
+          merge-multiple: true
 
-      - name: Routing data (Chocolate4U/Iran-v2ray-rules, latest)
-        run: bash scripts/fetch_geo.sh
+      - name: Tor and lyrebird (Tor Project's expert bundles)
+        run: python scripts/fetch_tor.py android
 
       - name: Minify worker
         working-directory: worker
         run: |
           npm install --no-package-lock --no-audit --no-fund
           npm run minify
-
-      - name: Tor bridges for the setup wizard (fresh each build)
-        run: bash scripts/fetch_tor_bridges.sh
 
       - run: flutter pub get --enforce-lockfile
 
@@ -190,50 +174,28 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::Release signing secrets are missing. Add KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in GitHub Settings > Secrets and variables > Actions."
-            exit 1
-          fi
+        run: python scripts/package_android.py
 
-          mkdir -p android/keystore
-          cleanup() {
-            rm -f android/key.properties android/keystore/release.jks
-          }
-          trap cleanup EXIT
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/keystore/release.jks
-          keytool -list -keystore android/keystore/release.jks \
-            -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
-          {
-            printf 'storeFile=../keystore/release.jks\n'
-            printf 'storePassword=%s\n' "$KEYSTORE_PASSWORD"
-            printf 'keyAlias=%s\n' "$KEY_ALIAS"
-            printf 'keyPassword=%s\n' "$KEY_PASSWORD"
-          } > android/key.properties
-          mkdir -p dist
-          flutter build apk --release --split-per-abi --no-pub
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            apk="build/app/outputs/flutter-apk/app-$abi-release.apk"
-            if [ ! -s "$apk" ]; then
-              echo "::error::Expected APK was not created: $apk"
-              exit 1
-            fi
-            cp "$apk" "dist/bpb-$VERSION-$abi.apk"
-          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-dist
+          path: dist/bpb-*.apk
+          if-no-files-found: error
+          retention-days: 7
 
-          flutter build apk --release --no-pub
-          apk="build/app/outputs/flutter-apk/app-release.apk"
-          if [ ! -s "$apk" ]; then
-            echo "::error::Expected universal APK was not created: $apk"
-            exit 1
-          fi
-          cp "$apk" "dist/bpb-$VERSION-universal.apk"
+  release:
+    needs: [desktop, android, version]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
 
-      - name: Download Windows archives
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download release distributables
         uses: actions/download-artifact@v4
         with:
-          pattern: windows-*-dist
+          pattern: '*-dist'
           path: dist
           merge-multiple: true
 

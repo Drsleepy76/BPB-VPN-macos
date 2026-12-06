@@ -1,0 +1,64 @@
+# Builds the Psiphon exit binary (psiphon/) with scripts/build_psiphon.py, one matrix row per
+# target: libpsiphon.so for each Android ABI and bpb-psiphon.exe for Windows (x64, arm64). The
+# results are the artifacts psiphon-android-<abi> and psiphon-windows-<arch>. Runs on changes
+# to Psiphon, manually, and from the Release workflow, which takes its Psiphon from here.
+name: Psiphon
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    paths:
+      - psiphon/**
+      - scripts/build_psiphon.py
+      - scripts/buildutil.py
+      - .github/workflows/psiphon.yml
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Each Android row's path holds only its own <abi>/ folder, so the rows' artifacts
+          # merge into jniLibs. The Windows executable is pure Go, so both architectures
+          # cross-build on ubuntu.
+          - target: android-arm64-v8a
+            artifact: psiphon-android-arm64-v8a
+            path: dist/psiphon
+          - target: android-armeabi-v7a
+            artifact: psiphon-android-armeabi-v7a
+            path: dist/psiphon
+          - target: android-x86_64
+            artifact: psiphon-android-x86_64
+            path: dist/psiphon
+          - target: windows-x64
+            artifact: psiphon-windows-x64
+            path: dist/psiphon/windows-x64
+          - target: windows-arm64
+            artifact: psiphon-windows-arm64
+            path: dist/psiphon/windows-arm64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: psiphon/go.mod
+          cache-dependency-path: psiphon/go.sum
+
+      - name: Build ${{ matrix.target }}
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: python3 scripts/build_psiphon.py ${{ matrix.target }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.path }}
+          if-no-files-found: error
+          retention-days: 7

@@ -22,14 +22,13 @@ Wintun, which it loads at run time, is downloaded and checked against a pinned S
 import argparse
 import hashlib
 import os
-import re
-import subprocess
 import sys
 import urllib.request
 import zipfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from buildutil import ROOT, android_env, exe, run
+
 CORE = ROOT / "core"
 DEFAULT_OUT = ROOT / "dist" / "core"
 GO_ARCH = {"x64": "amd64", "arm64": "arm64"}
@@ -40,33 +39,8 @@ WINTUN_URL = f"https://www.wintun.net/builds/wintun-{WINTUN_VERSION}.zip"
 WINTUN_SHA256 = "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51"
 
 
-def run(command, env=None):
-    print("+", " ".join(command), flush=True)
-    subprocess.run(command, cwd=CORE, env=env, check=True)
-
-
-def exe(name):
-    return name + ".exe" if os.name == "nt" else name
-
-
-def latest_ndk(sdk):
-    candidates = [path for path in (sdk / "ndk").glob("*") if path.is_dir()]
-    if not candidates:
-        sys.exit(f"No NDK in {sdk / 'ndk'}: install one or set ANDROID_NDK_HOME.")
-
-    def version(path):
-        return [int(part) if part.isdigit() else 0 for part in re.split(r"[.-]", path.name)]
-
-    return max(candidates, key=version)
-
-
 def build_android(out_dir):
-    sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
-    if not sdk:
-        sys.exit("Set ANDROID_HOME to the Android SDK.")
-    env = dict(os.environ, ANDROID_HOME=sdk)
-    if not env.get("ANDROID_NDK_HOME"):
-        env["ANDROID_NDK_HOME"] = str(latest_ndk(Path(sdk)))
+    env = android_env()
 
     # gomobile and gobind at go.mod's version, in a local bin directory; gomobile also runs javac.
     gobin = CORE / ".bin"
@@ -78,8 +52,8 @@ def build_android(out_dir):
     gomobile = str(gobin / exe("gomobile"))
 
     aar = out_dir / "core.aar"
-    run(["go", "install", "golang.org/x/mobile/cmd/gomobile", "golang.org/x/mobile/cmd/gobind"], env)
-    run([gomobile, "init"], env)
+    run(["go", "install", "golang.org/x/mobile/cmd/gomobile", "golang.org/x/mobile/cmd/gobind"], CORE, env)
+    run([gomobile, "init"], CORE, env)
     out_dir.mkdir(parents=True, exist_ok=True)
     # -checklinkname=0: a dependency (wlynxg/anet) links into net internals, as in Psiphon's build.
     run(
@@ -88,6 +62,7 @@ def build_android(out_dir):
             "-ldflags", "-s -w -buildid= -checklinkname=0",
             "-o", str(aar), "./mobile",
         ],
+        CORE,
         env,
     )
     (out_dir / "core-sources.jar").unlink(missing_ok=True)
@@ -130,7 +105,7 @@ def build_windows(arch, out_dir):
     package.mkdir(parents=True, exist_ok=True)
     core = package / "bpb-core.exe"
     env = dict(os.environ, CGO_ENABLED="0", GOOS="windows", GOARCH=GO_ARCH[arch])
-    run(["go", "build", "-trimpath", "-ldflags", "-s -w -buildid=", "-o", str(core), "./desktop"], env)
+    run(["go", "build", "-trimpath", "-ldflags", "-s -w -buildid=", "-o", str(core), "./desktop"], CORE, env)
     return [core] + fetch_wintun(arch, package)
 
 
@@ -146,7 +121,7 @@ def main():
         produced = build_android(out_dir)
     else:
         produced = build_windows(args.target.removeprefix("windows-"), out_dir)
-    run(["go", "version"])
+    run(["go", "version"], CORE)
     for path in produced:
         print(f"{path} ({path.stat().st_size:,} bytes)")
 

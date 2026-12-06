@@ -11,6 +11,7 @@ on:
     paths:
       - core/**
       - scripts/build_core.py
+      - scripts/buildutil.py
       - .github/workflows/core.yml
 
 permissions:
