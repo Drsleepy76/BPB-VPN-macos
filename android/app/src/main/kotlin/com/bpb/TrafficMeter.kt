@@ -3,9 +3,9 @@ package com.bpb
 import java.util.Locale
 
 /**
- * Per-second traffic, split into proxied and direct, sampled from Xray's outbound stats.
- * Xray resets its counters on every query, so this is the only reader: the VPN service
- * samples it each second and the app reads [rate] / [total] from here.
+ * Per-second traffic, split into proxied and direct, sampled from the core's xray.traffic
+ * (which decides what counts as which). Xray resets its counters on every query, so this is the
+ * only reader: the VPN service samples it each second and the app reads [rate] / [total] here.
  */
 object TrafficMeter {
     data class Sample(
@@ -17,14 +17,6 @@ object TrafficMeter {
         operator fun plus(o: Sample) =
             Sample(proxyUp + o.proxyUp, proxyDown + o.proxyDown, directUp + o.directUp, directDown + o.directDown)
     }
-
-    /**
-     * Outbounds that are neither proxy nor direct traffic, and exits whose traffic is already
-     * counted on the outbound carrying it: chain-N dials through proxy-N, Psiphon's "exit"
-     * reaches its servers through the proxies too, and Domain Fronting's redirect-out-*
-     * hands connections to its decrypting inbounds, whose tls-repack-* outbounds carry them.
-     */
-    private val IGNORED = setOf("block", "dns-out", "exit")
 
     /** Bytes in the last second. */
     @Volatile
@@ -43,32 +35,17 @@ object TrafficMeter {
 
     /** Reads (and thereby resets) Xray's counters; call once per second while connected. */
     fun sample() {
-        val raw = try {
-            CoreManager.controller.outboundTraffic()
+        val traffic = try {
+            CoreManager.invoke("xray.traffic")
         } catch (e: Exception) {
             return
         }
-        var proxyUp = 0L
-        var proxyDown = 0L
-        var directUp = 0L
-        var directDown = 0L
-        // "tag,uplink|downlink,bytes;..."
-        for (entry in raw.split(';')) {
-            val parts = entry.split(',')
-            if (parts.size != 3 || parts[0] in IGNORED || parts[0].startsWith("chain-") || parts[0].startsWith("redirect-out-")) continue
-            val bytes = parts[2].toLongOrNull() ?: continue
-            val up = when (parts[1]) {
-                "uplink" -> true
-                "downlink" -> false
-                else -> continue
-            }
-            if (parts[0] == "direct") {
-                if (up) directUp += bytes else directDown += bytes
-            } else {
-                if (up) proxyUp += bytes else proxyDown += bytes
-            }
-        }
-        val sample = Sample(proxyUp, proxyDown, directUp, directDown)
+        val sample = Sample(
+            proxyUp = traffic.optLong("proxyUp"),
+            proxyDown = traffic.optLong("proxyDown"),
+            directUp = traffic.optLong("directUp"),
+            directDown = traffic.optLong("directDown"),
+        )
         rate = sample
         total += sample
     }

@@ -5,8 +5,8 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import go.Seq
-import xray.Controller
-import xray.Xray
+import mobile.Mobile
+import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArraySet
@@ -52,7 +52,48 @@ object CoreManager {
     @Volatile
     private var envReady = false
 
-    val controller: Controller by lazy { Xray.newController() }
+    /**
+     * One request of the core's JSON API (package api in core/): returns the response's data,
+     * or throws with its error message. Safe to call from any thread.
+     */
+    fun invoke(method: String, params: JSONObject? = null): JSONObject {
+        val request = JSONObject().put("method", method)
+        if (params != null) request.put("params", params)
+        return data(Mobile.invoke(request.toString()))
+    }
+
+    /**
+     * Forwards a raw JSON-API request string (from Flutter's [ChannelCoreTransport]) to
+     * `mobile.Invoke` and returns the raw JSON response string.
+     */
+    fun invokeRaw(request: String): String = Mobile.invoke(request)
+
+    private fun data(response: String): JSONObject {
+        val parsed = JSONObject(response)
+        if (!parsed.optBoolean("success")) {
+            throw IllegalStateException(parsed.optString("error", "core request failed"))
+        }
+        return parsed.optJSONObject("data") ?: JSONObject()
+    }
+
+    /**
+     * Like [invoke], with [paramsJson] as the request's params text, passed through untouched
+     * (the app's Xray config and scanner options go to the core exactly as the app made them).
+     */
+    fun invokeJson(method: String, paramsJson: String): JSONObject =
+        data(Mobile.invoke("""{"method":"$method","params":$paramsJson}"""))
+
+    /**
+     * xray.start with [config], the app's JSON text, and the TUN device [tunFd] (0 in proxy mode,
+     * where there is none).
+     */
+    fun startXray(config: String, tunFd: Int) {
+        invokeJson("xray.start", """{"tunFd":$tunFd,"config":$config}""")
+    }
+
+    fun isXrayRunning(): Boolean = invoke("xray.state").optBoolean("running")
+
+    fun xrayVersion(): String = invoke("core.version").optString("xray")
 
     private var scannerReserved = false
 
@@ -110,9 +151,9 @@ object CoreManager {
         if (envReady) return
         copyGeoAssets(context)
         Seq.setContext(context.applicationContext)
-        Xray.initEnv(context.filesDir.absolutePath)
+        invoke("core.init", JSONObject().put("assetDir", context.filesDir.absolutePath))
         envReady = true
-        Log.i(TAG, "Xray ${Xray.version()}")
+        Log.i(TAG, "Xray ${xrayVersion()}")
     }
 
     private fun copyGeoAssets(context: Context) {
@@ -172,7 +213,7 @@ object CoreManager {
         initEnv(context)
         val libDir = context.applicationInfo.nativeLibraryDir
         return mapOf(
-            "xray" to Xray.version(),
+            "xray" to xrayVersion(),
             "psiphon" to output(File(libDir, "libpsiphon.so"), "-version"),
             "tor" to output(File(libDir, "libtor.so"), "--version"),
         )

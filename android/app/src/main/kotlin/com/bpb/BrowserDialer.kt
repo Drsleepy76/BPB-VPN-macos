@@ -8,7 +8,7 @@ import android.util.Log
 import android.webkit.ConsoleMessage
 import android.webkit.WebChromeClient
 import android.webkit.WebView
-import xray.Xray
+import org.json.JSONObject
 
 /**
  * Worker's Browser Dialer (a test): Xray serves its dialer page on [ADDRESS] and opens every
@@ -28,13 +28,13 @@ object BrowserDialer {
      * Process-wide: while on, every WebSocket outbound goes through the page.
      */
     fun start(context: Context) {
-        Xray.setBrowserDialer(ADDRESS)
+        CoreManager.invoke("xray.browserDialer", JSONObject().put("address", ADDRESS))
         mainHandler.post { load(context) }
     }
 
     /** Turns the browser dialer off and drops the WebView. */
     fun stop() {
-        Xray.setBrowserDialer("")
+        CoreManager.invoke("xray.browserDialer", JSONObject().put("address", ""))
         mainHandler.post { drop() }
     }
 

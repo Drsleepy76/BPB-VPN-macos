@@ -17,7 +17,7 @@ import java.io.File
 /**
  * Domain Fronting's CA (made by the app, see lib/services/mitm_ca.dart): bpb-cert.crt and
  * bpb-cert.key in the app's files directory, which is Xray's certificate location
- * (Xray.initEnv), so the config names them without a path. The key never leaves it.
+ * (core.init), so the config names them without a path. The key never leaves it.
  */
 object MitmCa {
     private const val CERT = "bpb-cert.crt"

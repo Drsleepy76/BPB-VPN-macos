@@ -22,6 +22,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import org.json.JSONObject
 
 class BpbVpnService : VpnService() {
 
@@ -155,13 +156,18 @@ class BpbVpnService : VpnService() {
             CoreLog.clear(this)
             // Before the exit, which may connect through it.
             if (options.browserDialer) BrowserDialer.start(this)
-            CoreManager.controller.configureSSH(options.sshConfig ?: "").let { error ->
-                if (error.isNotEmpty()) throw IllegalStateException(error)
+            // The SSH exit is a service of its own, up before Xray, whose config points at it.
+            options.sshConfig?.takeIf { it.isNotEmpty() }?.let { settings ->
+                try {
+                    CoreManager.invoke("ssh.start", JSONObject(settings))
+                } catch (e: IllegalStateException) {
+                    throw IllegalStateException("SSH Failed: ${e.message}", e)
+                }
             }
 
             if (options.proxyOnly) {
                 // Proxy mode: no TUN device; fd 0 tells the library not to use one.
-                CoreManager.controller.start(config, 0)
+                CoreManager.startXray(config, 0)
                 startExit(options)
                 onCoreStarted(options)
                 return
@@ -191,7 +197,7 @@ class BpbVpnService : VpnService() {
                 ?: throw IllegalStateException("VPN permission was not granted")
             tun = fd
 
-            CoreManager.controller.start(config, fd.fd)
+            CoreManager.startXray(config, fd.fd)
             startExit(options)
             onCoreStarted(options)
         } catch (e: Exception) {
@@ -218,7 +224,7 @@ class BpbVpnService : VpnService() {
         when (exit) {
             "psiphon" -> PsiphonExit.start(this, options.exitRegion, options.exitDirect, options.psiphonConfig)
             "tor" -> TorExit.start(this, options.exitRegion, options.exitDirect, options.torBridge, options.torCustomBridges)
-            // SSH SOCKS is owned by the Go controller and started with Xray.
+            // SSH is started before Xray (see startVpn).
             "ssh" -> Unit
             else -> throw IllegalStateException("Unknown exit: $exit")
         }
@@ -361,7 +367,8 @@ class BpbVpnService : VpnService() {
                         verifier.execute {
                             var failure: Exception? = null
                             try {
-                                if (CoreManager.controller.measureDelay(CoreManager.DEFAULT_TEST_URL) < 0) {
+                                val probe = JSONObject().put("url", CoreManager.DEFAULT_TEST_URL)
+                                if (CoreManager.invoke("xray.delay", probe).getLong("delay") < 0) {
                                     throw IllegalStateException("Internet check returned no delay")
                                 }
                             } catch (e: Exception) {
@@ -473,9 +480,14 @@ class BpbVpnService : VpnService() {
         ExitProcess.stop()
         BrowserDialer.stop()
         try {
-            if (CoreManager.controller.isRunning) CoreManager.controller.stop()
+            CoreManager.invoke("xray.stop") // a no-op when it isn't running
         } catch (e: Exception) {
             Log.w(TAG, "stopLoop failed", e)
+        }
+        try {
+            CoreManager.invoke("ssh.stop") // after Xray, whose outbound may go through it
+        } catch (e: Exception) {
+            Log.w(TAG, "Stopping SSH failed", e)
         }
         try {
             tun?.close()
