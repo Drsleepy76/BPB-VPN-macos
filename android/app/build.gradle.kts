@@ -70,7 +70,7 @@ android {
 }
 
 dependencies {
-    // BPB core, built from core/ (scripts/build_core.sh)
+    // BPB core, built from core/ (python scripts/build_core.py android --out android/app/libs)
     implementation(files("libs/core.aar"))
     // FileProvider, for sharing exported settings files.
     implementation("androidx.core:core:1.13.1")

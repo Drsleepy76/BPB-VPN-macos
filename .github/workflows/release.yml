@@ -17,7 +17,11 @@ permissions:
   contents: write
 
 jobs:
+  core:
+    uses: ./.github/workflows/core.yml
+
   desktop:
+    needs: core
     strategy:
       fail-fast: false
       matrix:
@@ -79,13 +83,15 @@ jobs:
         shell: pwsh
         run: ./scripts/fetch_tor.ps1 -Architecture $env:DESKTOP_ARCH
 
-      - name: Fetch and verify Wintun
-        shell: pwsh
-        run: ./scripts/fetch_wintun.ps1 -Architecture $env:DESKTOP_ARCH
+      - name: BPB core with Wintun (built by the Core workflow)
+        uses: actions/download-artifact@v4
+        with:
+          name: core-windows-${{ matrix.arch }}
+          path: dist/core/windows-${{ matrix.arch }}
 
-      - name: Build and stage the Windows core
+      - name: Stage the Windows release
         shell: pwsh
-        run: ./scripts/build_core.ps1 -Architecture $env:DESKTOP_ARCH
+        run: ./scripts/stage_windows.ps1 -Architecture $env:DESKTOP_ARCH
 
       - name: Package portable Windows ${{ matrix.arch }} release
         shell: pwsh
@@ -108,7 +114,7 @@ jobs:
           retention-days: 7
 
   release:
-    needs: desktop
+    needs: [core, desktop]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -151,10 +157,11 @@ jobs:
       - name: Tor and lyrebird (Tor Project's expert bundles, hash-checked)
         run: bash scripts/fetch_tor.sh
 
-      - name: BPB core (built from core/ with gomobile and the NDK)
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
-        run: bash scripts/build_core.sh
+      - name: BPB core (built by the Core workflow)
+        uses: actions/download-artifact@v4
+        with:
+          name: core-android
+          path: android/app/libs
 
       - name: Free Go build cache before APK packaging
         run: |

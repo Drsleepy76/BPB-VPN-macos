@@ -1,0 +1,80 @@
+# Tests the BPB core (core/) and builds it with scripts/build_core.py, one matrix row per target:
+# core.aar for Android, and for Windows (x64, arm64) bpb-core.exe with the Wintun it loads. The
+# results are the artifacts core-android and core-windows-<arch>. Runs on changes to the core,
+# manually, and from the Release workflow, which takes its core from here.
+name: Core
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    paths:
+      - core/**
+      - scripts/build_core.py
+      - .github/workflows/core.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: core
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+
+      - run: go vet ./...
+
+      - run: go test ./...
+
+  build:
+    needs: test
+    name: build ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Add Linux and macOS rows here when the app has backends for them. The Windows
+          # executable is pure Go, so both architectures cross-build on ubuntu.
+          - target: android
+            artifact: core-android
+            path: dist/core/core.aar
+          - target: windows-x64
+            artifact: core-windows-x64
+            path: dist/core/windows-x64
+          - target: windows-arm64
+            artifact: core-windows-arm64
+            path: dist/core/windows-arm64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'android'
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+
+      - name: Build ${{ matrix.target }}
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: python3 scripts/build_core.py ${{ matrix.target }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.path }}
+          if-no-files-found: error
+          retention-days: 7
