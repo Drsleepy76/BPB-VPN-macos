@@ -4,14 +4,9 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import 'core/core.dart';
 import 'windows_exit.dart';
 import 'windows_logs.dart';
-
-typedef _StartProcess = Future<Process> Function(
-  String executable,
-  List<String> arguments, {
-  String? workingDirectory,
-});
 
 class WindowsCore {
   WindowsCore._(this._directory, this._startProcess, this._dataRoot)
@@ -42,7 +37,7 @@ class WindowsCore {
     Platform.environment['LOCALAPPDATA'],
   );
   final String _directory;
-  final _StartProcess _startProcess;
+  final CoreProcessStarter _startProcess;
   final String? _dataRoot;
   final WindowsLogs _logs;
   final bool _experimentalProcessBypass;
@@ -51,22 +46,28 @@ class WindowsCore {
   final _scannerEvents = StreamController<Map<String, dynamic>>.broadcast();
   Stream<Map<String, dynamic>> get scannerEvents => _scannerEvents.stream;
 
-  Process? _process;
-  Completer<Map<String, dynamic>>? _pending;
+  ProcessCoreTransport? _transport;
+  CoreClient? _client;
+  int _generation = 0;
   Future<void> _queue = Future.value();
-  bool _closing = false;
   String _stderr = '';
   int _totalUp = 0;
   int _totalDown = 0;
   bool _scanning = false;
+  bool _sshRunning = false;
   WindowsExit? _exit;
   int? _connectedAt;
-  Future<void> _stderrDrained = Future.value();
   Future<void> _exitCleanup = Future.value();
 
   String _file(String name) => '$_directory${Platform.pathSeparator}$name';
 
   String get _executable => _file('bpb-core.exe');
+
+  CoreClient _requireClient() {
+    final client = _client;
+    if (client == null) throw StateError('Windows core is not running.');
+    return client;
+  }
 
   Map<String, dynamic> prepareConfig(
     Map<String, dynamic> config, {
@@ -130,32 +131,39 @@ class WindowsCore {
       );
     }
     final routedConfig = prepareConfig(config, proxyOnly: proxyOnly);
-    if (_process != null) await _stop();
+    if (_transport != null) await _stop();
     await _exitCleanup;
-    await _stderrDrained;
     await _logs.flush();
     await _logs.clear();
     await _launch(proxyOnly: proxyOnly, logOutput: true);
+    final gen = _generation;
+    final client = _requireClient();
     try {
       final log = routedConfig['log'];
       if (log != null && log is! Map) {
         throw StateError('Invalid Xray log configuration.');
       }
-      final result = await _request({
-        'method': 'start',
-        'config': {
-          ...routedConfig,
-          'log': {
-            if (log is Map) ...Map<String, dynamic>.from(log),
-            'access': _logs.xrayPath,
-            'error': _logs.xrayPath,
-          },
+      if (sshConfig != null && sshConfig.isNotEmpty) {
+        final decodedSsh = jsonDecode(sshConfig);
+        if (decodedSsh is! Map) {
+          throw StateError('Invalid SSH configuration.');
+        }
+        await client.startSsh(Map<String, dynamic>.from(decodedSsh));
+        _sshRunning = true;
+      }
+      final xrayConfig = <String, dynamic>{
+        ...routedConfig,
+        'log': {
+          if (log is Map) ...Map<String, dynamic>.from(log),
+          'access': _logs.xrayPath,
+          'error': _logs.xrayPath,
         },
-        'assetDir': _directory,
-        'verify': exit == null && verify,
-        'ssh': ?sshConfig,
-      });
-      if (result['state'] != 'connected') {
+      };
+      final running = await client.startXray(
+        xrayConfig,
+        verify: exit == null && verify,
+      );
+      if (!running) {
         throw StateError('Windows core did not start.');
       }
       if (exit == null) {
@@ -165,7 +173,6 @@ class WindowsCore {
         if (root == null || root.isEmpty) {
           throw StateError('LOCALAPPDATA is required for Windows exit data.');
         }
-        final coreProcess = _process;
         WindowsExit? started;
         _logs.append(
           exit.name,
@@ -187,7 +194,7 @@ class WindowsCore {
             });
           },
         );
-        if (coreProcess == null || !identical(_process, coreProcess)) {
+        if (_generation != gen || _transport == null) {
           await started.stop();
           throw StateError('Windows core exited while starting the exit.');
         }
@@ -227,7 +234,7 @@ class WindowsCore {
       await _serial(() async {
         if (!identical(_exit, exit)) return;
         if (exit.exited) throw StateError('${exit.name} stopped.');
-        if (verify) await _request({'method': 'delay'});
+        if (verify) await _requireClient().measureDelay();
         if (exit.exited) throw StateError('${exit.name} stopped.');
         _setConnected();
       });
@@ -263,48 +270,41 @@ class WindowsCore {
     }
     _stderr = '';
     _totalUp = _totalDown = 0;
-    _closing = false;
-    final process = await _startProcess(
-      _executable,
-      const [],
+    _sshRunning = false;
+    final gen = ++_generation;
+
+    final transport = ProcessCoreTransport(
+      executablePath: _executable,
       workingDirectory: _directory,
+      startProcess: _startProcess,
+      onStderr: (text) {
+        if (_generation != gen) return;
+        if (logOutput) _logs.append('xray', text);
+        _stderr += text;
+        if (_stderr.length > 16384) {
+          _stderr = _stderr.substring(_stderr.length - 16384);
+        }
+      },
+      onExit: (code) => _onUnexpectedExit(gen, code),
     );
-    _process = process;
-    final stderrDone = Completer<void>();
-    _stderrDrained = stderrDone.future;
-    process.stderr
-        .transform(const Utf8Decoder(allowMalformed: true))
-        .listen(
-          (text) {
-            if (logOutput) _logs.append('xray', text);
-            _stderr += text;
-            if (_stderr.length > 16384) {
-              _stderr = _stderr.substring(_stderr.length - 16384);
-            }
-          },
-          onDone: stderrDone.complete,
-          onError: (Object error, StackTrace stack) {
-            if (logOutput) {
-              _logs.append('xray', '[App] Core output error: $error\n');
-            }
-            if (!stderrDone.isCompleted) stderrDone.complete();
-            _onOutputError(error, stack);
-          },
-          cancelOnError: true,
-        );
-    process.stdout
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .listen(_onResponse, onError: _onOutputError);
-    unawaited(process.exitCode.then((code) => _onExit(process, code)));
+    _transport = transport;
+    final client = CoreClient(transport);
+    _client = client;
+
+    try {
+      await transport.ensureStarted();
+      await client.init(_directory);
+    } catch (_) {
+      await _close();
+      rethrow;
+    }
   }
 
   Future<void> stop() => _serial(_stop);
 
   Future<void> _stop({String? error}) async {
-    if (_process == null) {
+    if (_transport == null) {
       await _exitCleanup;
-      await _stderrDrained;
       await _logs.flush();
       return;
     }
@@ -316,9 +316,16 @@ class WindowsCore {
         try {
           if (exit != null) await exit.stop();
         } finally {
-          final result = await _request({'method': 'stop'});
-          if (result['state'] != 'disconnected') {
-            throw StateError('Windows core did not stop.');
+          final client = _client;
+          if (client != null) {
+            final running = await client.stopXray();
+            if (running) {
+              throw StateError('Windows core did not stop.');
+            }
+            if (_sshRunning) {
+              _sshRunning = false;
+              await client.stopSsh();
+            }
           }
         }
       } finally {
@@ -337,56 +344,34 @@ class WindowsCore {
     _events.add({'state': 'disconnected', 'error': error});
   }
 
-  Future<int> measureDelay() => _serial(() async {
-    final result = await _request({'method': 'delay'});
-    final delay = result['delay'];
-    if (delay is! int) throw StateError('Invalid delay from Windows core.');
-    return delay;
-  });
+  Future<int> measureDelay() => _serial(() => _requireClient().measureDelay());
 
   Future<Map<String, dynamic>> myIp(String url) => _serial(() async {
-    final result = await _request({'method': 'myip', 'url': url});
-    final geo = result['geo'];
-    if (geo is! Map) throw StateError('Invalid IP result from Windows core.');
-    return Map<String, dynamic>.from(geo);
+    final res = await _requireClient().myIp(url);
+    return res.toJson();
   });
 
-  Future<String> sshHostKey() => _serial(() async {
-    final result = await _request({'method': 'sshHostKey'});
-    final key = result['hostKey'];
-    if (key == null) return '';
-    if (key is! String) {
-      throw StateError('Invalid SSH host key from Windows core.');
-    }
-    return key;
-  });
+  Future<String> sshHostKey() => _serial(() => _requireClient().sshHostKey());
 
   Future<({int up, int down, int totalUp, int totalDown})> traffic() =>
       _serial(() async {
-        final result = await _request({'method': 'traffic'});
-        final sample = result['traffic'];
-        if (sample is! Map ||
-            sample['proxyUp'] is! int ||
-            sample['proxyDown'] is! int) {
-          throw StateError('Invalid traffic sample from Windows core.');
-        }
-        final up = sample['proxyUp'] as int;
-        final down = sample['proxyDown'] as int;
-        _totalUp += up;
-        _totalDown += down;
-        return (up: up, down: down, totalUp: _totalUp, totalDown: _totalDown);
+        final sample = await _requireClient().traffic();
+        _totalUp += sample.proxyUp;
+        _totalDown += sample.proxyDown;
+        return (
+          up: sample.proxyUp,
+          down: sample.proxyDown,
+          totalUp: _totalUp,
+          totalDown: _totalDown,
+        );
       });
 
   Future<String> scannerCidrs() => _serial(() async {
-    final temporary = _process == null;
+    final temporary = _transport == null;
     if (temporary) await _launch(proxyOnly: true);
     try {
-      final response = await _request({
-        'method': 'scannerCidrs',
-        'assetDir': _directory,
-      });
-      final cidrs = response['cidrs'];
-      if (cidrs is! String || cidrs.isEmpty) {
+      final cidrs = await _requireClient().geoCidrs('cloudflare');
+      if (cidrs.isEmpty) {
         throw StateError('Windows scanner returned no Cloudflare CIDRs.');
       }
       return cidrs;
@@ -397,16 +382,14 @@ class WindowsCore {
 
   Future<void> startScanner(Map<String, dynamic> options) => _serial(() async {
     if (_scanning) throw StateError('Scanner is already running.');
-    if (_process != null) await _stop();
+    if (_transport != null) await _stop();
     await _launch(proxyOnly: true);
+    final gen = _generation;
+    final client = _requireClient();
     try {
-      await _request({
-        'method': 'scannerStart',
-        'config': options,
-        'assetDir': _directory,
-      });
+      await client.startScanner(options);
       _scanning = true;
-      unawaited(_pollScanner(_process!));
+      unawaited(_pollScanner(gen, client));
     } catch (_) {
       await _close();
       rethrow;
@@ -415,39 +398,46 @@ class WindowsCore {
 
   Future<void> scannerControl(String method) => _serial(() async {
     if (!_scanning) throw StateError('Scanner is not running.');
-    await _request({'method': method});
+    final client = _requireClient();
+    switch (method) {
+      case 'scannerPause':
+        await client.pauseScanner();
+      case 'scannerResume':
+        await client.resumeScanner();
+      case 'scannerStop':
+        await client.stopScanner();
+      default:
+        throw StateError('Unknown scanner control: $method');
+    }
   });
 
-  Future<void> _pollScanner(Process process) async {
+  Future<void> _pollScanner(int gen, CoreClient client) async {
     try {
-      while (identical(_process, process) && _scanning) {
-        final result = await _serial(() async {
-          if (!identical(_process, process) || !_scanning) return null;
-          return _request({'method': 'scannerPoll'});
+      while (_generation == gen && _scanning) {
+        final event = await _serial(() async {
+          if (_generation != gen || !_scanning) return null;
+          return client.pollEvent(timeoutMs: 1000);
         });
-        if (result == null) return;
-        final event = result['event'];
         if (event == null) continue;
-        if (event is! Map || event['type'] is! String) {
+        if (event['type'] is! String) {
           throw StateError('Invalid event from Windows scanner.');
         }
-        final decoded = Map<String, dynamic>.from(event);
-        final terminal = ['done', 'stopped', 'error'].contains(decoded['type']);
+        final terminal = ['done', 'stopped', 'error'].contains(event['type']);
         if (terminal) {
           await _serial(() async {
-            if (identical(_process, process)) {
+            if (_generation == gen) {
               _scanning = false;
               await _close();
             }
           });
         }
-        _scannerEvents.add(decoded);
+        _scannerEvents.add(event);
         if (terminal) return;
       }
     } catch (error, stack) {
       _scannerEvents.addError(error, stack);
       await _serial(() async {
-        if (identical(_process, process)) {
+        if (_generation == gen) {
           _scanning = false;
           await _close();
         }
@@ -455,73 +445,26 @@ class WindowsCore {
     }
   }
 
-  Future<Map<String, dynamic>> _request(Map<String, Object?> request) async {
-    final process = _process;
-    if (process == null) throw StateError('Windows core is not running.');
-    final pending = Completer<Map<String, dynamic>>();
-    _pending = pending;
-    try {
-      process.stdin.writeln(jsonEncode(request));
-      await process.stdin.flush();
-    } catch (_) {
-      if (identical(_pending, pending)) _pending = null;
-      rethrow;
-    }
-    final response = await pending.future;
-    final error = response['error'];
-    if (error is String && error.isNotEmpty) throw StateError(error);
-    return response;
-  }
-
-  void _onResponse(String line) {
-    try {
-      final decoded = jsonDecode(line);
-      if (decoded is! Map || _pending == null) {
-        throw const FormatException('Unexpected Windows core response.');
-      }
-      final pending = _pending!;
-      _pending = null;
-      pending.complete(Map<String, dynamic>.from(decoded));
-    } catch (error, stack) {
-      _onOutputError(error, stack);
-    }
-  }
-
-  void _onOutputError(Object error, StackTrace stack) {
-    final pending = _pending;
-    _pending = null;
-    if (pending != null && !pending.isCompleted) {
-      pending.completeError(
-        StateError('Windows core output error: $error'),
-        stack,
-      );
-    }
-    _process?.kill();
-  }
-
-  void _onExit(Process process, int code) {
-    if (!identical(_process, process)) return;
-    _process = null;
+  void _onUnexpectedExit(int gen, int code) {
+    if (_generation != gen) return;
+    _transport = null;
+    _client = null;
+    _sshRunning = false;
     final message = _stderr.trim().isEmpty
         ? 'Windows core exited (code $code).'
         : _stderr.trim();
-    final pending = _pending;
-    _pending = null;
     final exit = _exit;
     _exit = null;
     _connectedAt = null;
-    if (pending != null && !pending.isCompleted) {
-      pending.completeError(StateError(message));
-    }
-    if (exit != null && !_closing) {
+    if (exit != null) {
       _exitCleanup = _finishUnexpectedExit(exit, message);
       unawaited(_exitCleanup);
       return;
     }
-    if (_scanning && !_closing) {
+    if (_scanning) {
       _scannerEvents.addError(StateError(message));
       _scanning = false;
-    } else if (!_closing && (exit != null || pending == null)) {
+    } else {
       _events.add({'state': 'disconnected', 'error': message});
     }
   }
@@ -529,7 +472,6 @@ class WindowsCore {
   Future<void> _finishUnexpectedExit(WindowsExit exit, String message) async {
     try {
       await exit.stop();
-      await _stderrDrained;
       await _logs.flush();
       _events.add({'state': 'disconnected', 'error': message});
     } catch (error) {
@@ -541,25 +483,14 @@ class WindowsCore {
   }
 
   Future<void> _close() async {
-    final process = _process;
-    if (process == null) {
-      await _stderrDrained;
-      await _logs.flush();
-      return;
+    _generation++;
+    final transport = _transport;
+    _transport = null;
+    _client = null;
+    _sshRunning = false;
+    if (transport != null) {
+      await transport.close();
     }
-    _closing = true;
-    await process.stdin.close();
-    try {
-      await process.exitCode.timeout(const Duration(seconds: 10));
-    } on TimeoutException {
-      process.kill();
-      await process.exitCode;
-      throw StateError('Windows core did not stop in time.');
-    } finally {
-      if (identical(_process, process)) _process = null;
-      _closing = false;
-      await _stderrDrained;
-      await _logs.flush();
-    }
+    await _logs.flush();
   }
 }

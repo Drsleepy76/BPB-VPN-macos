@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bpb/services/core/core.dart';
 import 'package:bpb/services/windows_core.dart';
 import 'package:bpb/services/windows_exit.dart';
 import 'package:bpb/services/windows_logs.dart';
@@ -61,47 +62,87 @@ class _CoreProcess extends Fake implements Process {
           (line) async {
             final command = Map<String, dynamic>.from(jsonDecode(line) as Map);
             commands.add(command);
+            final id = command['id'];
             final method = command['method'];
-            if (method == 'scannerStop') scannerStopped = true;
-            if (method == 'scannerPoll' && controlledScanner) {
+            if (method == 'scanner.stop') scannerStopped = true;
+            if (method == 'events.poll' && controlledScanner) {
               await Future<void>.delayed(const Duration(milliseconds: 10));
             }
-            final response = switch (method) {
-              'start' when failStart => {
-                'state': 'disconnected',
+            final Map<String, dynamic> response = switch (method) {
+              'core.init' => {'id': id, 'success': true, 'data': {}},
+              'xray.start' when failStart => {
+                'id': id,
+                'success': false,
                 'error': 'bad config',
               },
-              'start' => {'state': 'connected'},
-              'stop' => {'state': 'disconnected'},
-              'delay' => {'state': 'connected', 'delay': 12},
-              'traffic' => {
-                'state': 'connected',
-                'traffic': {'proxyUp': 10, 'proxyDown': 20},
+              'xray.start' => {
+                'id': id,
+                'success': true,
+                'data': {'running': true},
               },
-              'sshHostKey' => {'state': 'connected', 'hostKey': 'SHA256:test'},
-              'scannerCidrs' => {
-                'state': 'disconnected',
-                'cidrs': '192.0.2.0/24\n',
+              'xray.stop' => {
+                'id': id,
+                'success': true,
+                'data': {'running': false},
               },
-              'scannerStart' ||
-              'scannerStop' ||
-              'scannerPause' ||
-              'scannerResume' => {'state': 'disconnected'},
-              'scannerPoll' => {
-                'state': 'disconnected',
-                if (!controlledScanner || scannerStopped)
-                  'event': {
-                    'type': scannerStopped ? 'stopped' : 'done',
-                    'results': [
-                      {'ip': '192.0.2.1', 'httpMillis': 12.0},
-                    ],
-                  },
+              'xray.delay' => {
+                'id': id,
+                'success': true,
+                'data': {'delay': 12},
               },
-              'myip' => {
-                'state': 'connected',
-                'geo': {'ip': '127.0.0.1', 'country_code': 'US'},
+              'xray.traffic' => {
+                'id': id,
+                'success': true,
+                'data': {'proxyUp': 10, 'proxyDown': 20},
               },
-              _ => {'state': 'disconnected', 'error': 'unexpected command'},
+              'ssh.start' => {
+                'id': id,
+                'success': true,
+                'data': {'running': true},
+              },
+              'ssh.stop' => {
+                'id': id,
+                'success': true,
+                'data': {'running': false},
+              },
+              'ssh.hostKey' => {
+                'id': id,
+                'success': true,
+                'data': {'hostKey': 'SHA256:test'},
+              },
+              'geo.cidrs' => {
+                'id': id,
+                'success': true,
+                'data': {'cidrs': '192.0.2.0/24\n'},
+              },
+              'scanner.start' ||
+              'scanner.stop' ||
+              'scanner.pause' ||
+              'scanner.resume' => {'id': id, 'success': true, 'data': {}},
+              'events.poll' => {
+                'id': id,
+                'success': true,
+                'data': {
+                  'event': (!controlledScanner || scannerStopped)
+                      ? {
+                          'type': scannerStopped ? 'stopped' : 'done',
+                          'results': [
+                            {'ip': '192.0.2.1', 'httpMillis': 12.0},
+                          ],
+                        }
+                      : null,
+                },
+              },
+              'xray.myip' => {
+                'id': id,
+                'success': true,
+                'data': {'ip': '127.0.0.1', 'country_code': 'US'},
+              },
+              _ => {
+                'id': id,
+                'success': false,
+                'error': 'unexpected command: $method',
+              },
             };
             _output.add(utf8.encode('${jsonEncode(response)}\n'));
           },
@@ -185,8 +226,10 @@ void main() {
       sshConfig: '{"host":"example"}',
     );
     expect(arguments, isEmpty);
-    expect(process.commands.first['verify'], isTrue);
-    expect(process.commands.first['ssh'], '{"host":"example"}');
+    final sshStart = process.commands.firstWhere((c) => c['method'] == 'ssh.start');
+    expect(sshStart['params'], {'host': 'example'});
+    final xrayStart = process.commands.firstWhere((c) => c['method'] == 'xray.start');
+    expect(xrayStart['params']['verify'], isTrue);
     expect(await core.measureDelay(), 12);
     expect(await core.sshHostKey(), 'SHA256:test');
     expect(await core.traffic(), (
@@ -226,7 +269,7 @@ void main() {
     await expectLater(
       core.start({}, proxyOnly: false, verify: false),
       throwsA(
-        isA<StateError>().having((e) => e.message, 'message', 'bad config'),
+        isA<CoreException>().having((e) => e.message, 'message', 'bad config'),
       ),
     );
     expect(arguments, isEmpty);
@@ -248,8 +291,9 @@ void main() {
       ],
     });
     expect(process.commands.map((command) => command['method']), [
-      'scannerStart',
-      'scannerPoll',
+      'core.init',
+      'scanner.start',
+      'events.poll',
     ]);
     expect(await process.exitCode, 0);
   });
@@ -283,10 +327,11 @@ void main() {
     expect(
       process.commands.map((command) => command['method']),
       containsAllInOrder([
-        'scannerStart',
-        'scannerPause',
-        'scannerResume',
-        'scannerStop',
+        'core.init',
+        'scanner.start',
+        'scanner.pause',
+        'scanner.resume',
+        'scanner.stop',
       ]),
     );
     expect(await process.exitCode, 0);
@@ -308,7 +353,11 @@ void main() {
     await core.startScanner({'protocol': 'vless'});
     await result;
     await Future<void>.delayed(Duration.zero);
-    expect(vpn.commands.map((command) => command['method']), ['start', 'stop']);
+    expect(vpn.commands.map((command) => command['method']), [
+      'core.init',
+      'xray.start',
+      'xray.stop',
+    ]);
     expect(events.map((event) => event['state']), [
       'connected',
       'disconnecting',
@@ -339,7 +388,8 @@ void main() {
         },
       ),
     );
-    expect(vpn.commands.single['verify'], isFalse);
+    final xrayStart = vpn.commands.singleWhere((c) => c['method'] == 'xray.start');
+    expect(xrayStart['params']['verify'], isNull);
     final config = jsonDecode(
       await File(
         '${directory.path}${Platform.pathSeparator}BPB VPN'
@@ -352,9 +402,13 @@ void main() {
     expect(config['LimitTunnelProtocols'], ['FRONTED-MEEK-OSSH']);
     exit.line('{"event":"ready"}');
     await connected.timeout(const Duration(seconds: 2));
-    expect(vpn.commands.map((e) => e['method']), ['start', 'delay']);
+    expect(vpn.commands.map((e) => e['method']), [
+      'core.init',
+      'xray.start',
+      'xray.delay',
+    ]);
     await core.stop();
-    expect(vpn.commands.last['method'], 'stop');
+    expect(vpn.commands.last['method'], 'xray.stop');
   });
 
   test('stops an exit while it is connecting', () async {
@@ -414,7 +468,7 @@ void main() {
     exit.finish(1);
     final event = await disconnected.timeout(const Duration(seconds: 2));
     expect(event['error'], contains('tor stopped'));
-    expect(vpn.commands.last['method'], 'stop');
+    expect(vpn.commands.last['method'], 'xray.stop');
   });
 
   test(
@@ -435,7 +489,8 @@ void main() {
         verify: false,
         exit: const WindowsExitOptions(name: 'tor', direct: true),
       );
-      final config = vpn.commands.single['config'] as Map;
+      final config = vpn.commands
+          .singleWhere((c) => c['method'] == 'xray.start')['params']['config'] as Map;
       final log = config['log'] as Map;
       expect(log['loglevel'], 'warning');
       expect(log['access'], log['error']);
@@ -491,7 +546,7 @@ void main() {
     exit.line('{"event":"error","message":"bad Psiphon config"}');
     final event = await disconnected.timeout(const Duration(seconds: 2));
     expect(event['error'], 'bad Psiphon config');
-    expect(vpn.commands.last['method'], 'stop');
+    expect(vpn.commands.last['method'], 'xray.stop');
   });
 
   test('records exit configuration errors in its log', () async {
@@ -564,7 +619,7 @@ void main() {
     );
     final event = await disconnected.timeout(const Duration(seconds: 2));
     expect(event['error'], contains('psiphon stopped'));
-    expect(vpn.commands.last['method'], 'stop');
+    expect(vpn.commands.last['method'], 'xray.stop');
   });
 
   test('stops the exit when the core dies unexpectedly', () async {
@@ -714,7 +769,8 @@ void main() {
         verify: false,
         exit: WindowsExitOptions(name: name, direct: true),
       );
-      final routed = vpn.commands.single['config'] as Map;
+      final routed = vpn.commands
+          .singleWhere((c) => c['method'] == 'xray.start')['params']['config'] as Map;
       expect(
         routed['routing'],
         core.prepareConfig(config, proxyOnly: false)['routing'],
@@ -770,7 +826,11 @@ void main() {
       },
     };
     await core.start(config, proxyOnly: true, verify: false);
-    expect(vpn.commands.single['config']['routing'], config['routing']);
+    expect(
+      vpn.commands
+          .singleWhere((c) => c['method'] == 'xray.start')['params']['config']['routing'],
+      config['routing'],
+    );
     await core.stop();
   });
 
@@ -798,7 +858,8 @@ void main() {
       verify: false,
       exit: const WindowsExitOptions(name: 'psiphon', direct: false),
     );
-    final rules = vpn.commands.single['config']['routing']['rules'] as List;
+    final rules = vpn.commands
+        .singleWhere((c) => c['method'] == 'xray.start')['params']['config']['routing']['rules'] as List;
     expect(rules.first['inboundTag'], ['tun-in']);
     expect(rules.last, {
       'inboundTag': ['psiphon-in'],

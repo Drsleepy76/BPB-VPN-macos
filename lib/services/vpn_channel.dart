@@ -176,11 +176,17 @@ class VpnChannel {
         'DNS server testing is currently available on Android and Windows only.',
       );
     }
-    final raw = _isWindows
-        ? await WindowsUtility.instance.checkDns(request)
-        : await _methods.invokeMethod<String>('checkDns', jsonEncode(request));
-    if (raw == null) throw StateError('DNS test returned no result.');
-    final response = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    final Map<String, dynamic> response;
+    if (_isWindows) {
+      response = await WindowsUtility.instance.checkDns(request);
+    } else {
+      final raw = await _methods.invokeMethod<String>(
+        'checkDns',
+        jsonEncode(request),
+      );
+      if (raw == null) throw StateError('DNS test returned no result.');
+      response = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+    }
     final ok = response['ok'] == true;
     final latency = response['latency'];
     return (ok: ok, latency: ok && latency is num ? latency.toDouble() : null);
