@@ -1,5 +1,6 @@
-// Package sshproxy runs an SSH session and exposes it as a local SOCKS5 proxy.
-// It is owned by the VPN controller and runs in-process; it is not a daemon.
+// Package sshproxy runs an SSH session and exposes it as a local SOCKS5 proxy. It runs in the
+// core's process as a service of its own (ssh.start and ssh.stop in package api), independent
+// of Xray: the app starts it first, and an Xray outbound connects to its SOCKS listener.
 package sshproxy
 
 import (

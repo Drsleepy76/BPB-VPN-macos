@@ -1,8 +1,8 @@
-// Package xray runs Xray-core for the BPB app, bound for Android with gomobile (see
-// scripts/build_core.sh): one Xray instance at a time, started from the app's JSON config,
-// reading from the TUN device the app's VpnService opened. Only what the app uses: start and
-// stop, a delay test through the running instance, the outbound traffic counters, the browser
-// dialer address and the version.
+// Package xray runs Xray-core for the BPB app, behind package api (the core's public surface):
+// one Xray instance at a time, started from the app's JSON config, reading from the TUN device
+// the app's VpnService opened (Android) or one Xray creates itself (desktop). Only what the
+// app uses: start and stop, a delay test through the running instance, the outbound traffic
+// counters, the browser dialer address and the version.
 //
 // The app excludes itself from its VPN, so Xray's own sockets bypass the tunnel without
 // VpnService.protect.
@@ -25,7 +25,6 @@ import (
 
 	"bpb/core/networking"
 	"bpb/core/scanner"
-	sshproxy "bpb/core/ssh"
 	applog "github.com/xtls/xray-core/app/log"
 	commlog "github.com/xtls/xray-core/common/log"
 	xnet "github.com/xtls/xray-core/common/net"
@@ -37,8 +36,7 @@ import (
 	"github.com/xtls/xray-core/transport/internet/browser_dialer"
 )
 
-// ScannerBridge adapts the independent scanner API to gomobile's primitive Go types.
-// Its JSON methods are transport glue for the Android Flutter platform-channel adapter.
+// ScannerBridge runs one scan at a time and hands its events out as JSON, for package api.
 type ScannerBridge struct {
 	mu     sync.Mutex
 	scan   *scanner.Scanner
@@ -211,8 +209,6 @@ type Controller struct {
 	mu               sync.Mutex
 	instance         *core.Instance
 	stats            stats.Manager
-	sshConfig        string
-	sshServer        *sshproxy.Server
 	probeOutboundTag string
 }
 
@@ -302,18 +298,6 @@ func (c *Controller) IsRunning() bool {
 	return c.instance != nil
 }
 
-// ConfigureSSH sets or clears the SSH SOCKS settings for the next Start call.
-// The service runs in this process and is stopped with the controller.
-func (c *Controller) ConfigureSSH(configJSON string) string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.instance != nil {
-		return "cannot change SSH settings while Xray is running"
-	}
-	c.sshConfig = configJSON
-	return ""
-}
-
 // Start starts an instance from the JSON config, with the TUN device tunFd (0: none, for proxy
 // mode). Does nothing while one is running.
 func (c *Controller) Start(config string, tunFd int32) error {
@@ -358,14 +342,6 @@ func (c *Controller) start(config string, tunFd int32, verifyURL string) error {
 	if err != nil {
 		return fmt.Errorf("core init failed: %w", err)
 	}
-	var sshServer *sshproxy.Server
-	if c.sshConfig != "" {
-		sshServer, err = sshproxy.StartJSON(c.sshConfig)
-		if err != nil {
-			instance.Close()
-			return fmt.Errorf("SSH Failed: %w", err)
-		}
-	}
 	var startErr error
 	if verifyURL == "" {
 		startErr = instance.Start()
@@ -374,14 +350,12 @@ func (c *Controller) start(config string, tunFd int32, verifyURL string) error {
 	}
 	if startErr != nil {
 		instance.Close()
-		sshServer.Stop()
 		if verifyURL != "" {
 			return startErr
 		}
 		return fmt.Errorf("startup failed: %w", startErr)
 	}
 	c.instance = instance
-	c.sshServer = sshServer
 	c.probeOutboundTag = probeOutboundTag
 	c.stats, _ = instance.GetFeature(stats.ManagerType()).(stats.Manager)
 	started = true
@@ -392,29 +366,14 @@ func (c *Controller) start(config string, tunFd int32, verifyURL string) error {
 func (c *Controller) Stop() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.instance == nil && c.sshServer == nil {
+	if c.instance == nil {
 		return nil
 	}
-	var err error
-	if c.instance != nil {
-		err = c.instance.Close()
-	}
+	err := c.instance.Close()
 	c.instance, c.stats = nil, nil
 	c.probeOutboundTag = ""
-	if c.sshServer != nil {
-		c.sshServer.Stop()
-		c.sshServer = nil
-	}
 	releaseCore()
 	return err
-}
-
-// SSHHostKey is the running SSH exit's server key (SHA256:…), pinned or learned on its first
-// connection, for the app to remember; "" when there is no SSH exit or no key yet.
-func (c *Controller) SSHHostKey() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.sshServer.HostKey()
 }
 
 // OutboundTraffic reads and resets the outbound traffic counters (the config's policy turns
