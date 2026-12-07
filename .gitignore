@@ -20,6 +20,7 @@
 !/lib/**
 !/test/**
 !/scripts/**
+/scripts/__pycache__/
 !/assets/fonts/**
 !/assets/icons/**
 !/assets/dns/

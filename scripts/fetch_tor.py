@@ -31,9 +31,8 @@ WINDOWS_REQUIRED_FILES = (
 
 
 def extract_tar_gz(archive: Path, dest: Path) -> None:
-    kwargs = {"filter": "data"} if sys.version_info >= (3, 12) else {}
     with tarfile.open(archive, "r:gz") as tar:
-        tar.extractall(dest, **kwargs)
+        tar.extractall(dest)
 
 
 def fetch_android() -> None:
