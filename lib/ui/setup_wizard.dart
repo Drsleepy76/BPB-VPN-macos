@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +9,8 @@ import '../models/settings.dart';
 import '../services/cloudflare_api.dart';
 import '../services/cloudflare_client.dart';
 import '../services/net_errors.dart';
+import '../services/tor/tor_config.dart';
+import '../services/tor/tor_controller.dart';
 import '../services/vpn_channel.dart';
 import '../state/app_state.dart';
 import 'cf_accounts_page.dart';
@@ -513,6 +514,7 @@ class _InstallStepState extends State<_InstallStep> {
   bool _started = false;
   bool _busy = false;
   List<String>? _bridges;
+  TorController? _tor;
 
   /// Tor's bootstrap progress while "Retry with Tor" connects.
   int? _torProgress;
@@ -606,26 +608,25 @@ class _InstallStepState extends State<_InstallStep> {
       _torError = null;
     });
     try {
-      final port = await VpnChannel.startSetupTor(_bridges!);
+      final tor = _tor = await TorController.startSetup(_bridges!);
       var last = -1;
       var since = DateTime.now();
       while (true) {
         await Future<void>.delayed(const Duration(seconds: 1));
         if (!mounted) return;
-        final status = await VpnChannel.setupTorStatus();
-        if (!status.running) throw StateError(status.error ?? 'Tor stopped');
-        if (status.progress != last) {
-          last = status.progress;
+        if (!tor.running) throw StateError(tor.error ?? 'Tor stopped');
+        if (tor.progress != last) {
+          last = tor.progress;
           since = DateTime.now();
         }
-        setState(() => _torProgress = status.progress);
-        if (status.progress >= 100) break;
+        setState(() => _torProgress = tor.progress);
+        if (tor.progress >= 100) break;
         if (DateTime.now().difference(since) > const Duration(minutes: 2)) {
           throw StateError("Tor couldn't connect with the built-in bridges");
         }
       }
       setState(() => _torProgress = null);
-      await CloudflareClient.viaTor(port, () => _run(_failed));
+      await CloudflareClient.viaTor(torHttpPort, () => _run(_failed));
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -635,8 +636,9 @@ class _InstallStepState extends State<_InstallStep> {
         });
       }
     } finally {
-      await VpnChannel.stopSetupTor();
+      await _tor?.stop().catchError((_) {});
     }
+
   }
 
   /// Skips what failed. Half a worker deployment isn't kept: what did deploy is deleted from
@@ -661,7 +663,7 @@ class _InstallStepState extends State<_InstallStep> {
 
   @override
   void dispose() {
-    VpnChannel.stopSetupTor();
+    _tor?.stop().catchError((_) {});
     super.dispose();
   }
 
@@ -703,7 +705,6 @@ class _InstallStepState extends State<_InstallStep> {
     final accounts = widget.token.accounts;
     final failed = _failed.toList();
     final offerTor =
-        !Platform.isWindows &&
         _bridges != null &&
         failed.any((i) => _rows[i]!.network);
     final List<Widget> buttons;

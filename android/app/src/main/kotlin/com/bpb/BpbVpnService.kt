@@ -223,7 +223,7 @@ class BpbVpnService : VpnService() {
         }
         when (exit) {
             "psiphon" -> PsiphonExit.start(this, options.exitRegion, options.exitDirect, options.psiphonConfig)
-            "tor" -> TorExit.start(this, options.exitRegion, options.exitDirect, options.torBridge, options.torCustomBridges)
+            "tor" -> TorExit.start(this, options.torrc ?: throw IllegalStateException("No torrc"))
             // SSH is started before Xray (see startVpn).
             "ssh" -> Unit
             else -> throw IllegalStateException("Unknown exit: $exit")

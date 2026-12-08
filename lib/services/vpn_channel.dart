@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'mitm_ca.dart';
+import 'tor/tor_install.dart';
 import 'xray/builds/constants.dart' show localProxyPort;
 import 'windows_core.dart';
 import 'windows_exit.dart';
@@ -139,6 +140,15 @@ class VpnChannel {
       }
       return;
     }
+    // The torrc is built here for every platform; the service only writes it and runs Tor.
+    final torrc = exit == 'tor'
+        ? (await (await TorInstall.locate()).exitConfig(
+            region: exitRegion,
+            direct: exitDirect,
+            bridge: torBridge,
+            customBridges: torCustomBridges,
+          )).toTorrc()
+        : null;
     return _methods.invokeMethod('start', {
       'config': jsonEncode(config),
       'remark': remark,
@@ -153,9 +163,8 @@ class VpnChannel {
       'exitDirect': exitDirect,
       // The exit's region; "" for the fastest.
       'exitRegion': exitRegion,
-      // Tor type: direct, a built-in bridge transport, or custom (torCustomBridges).
-      'torBridge': torBridge,
-      'torCustomBridges': torCustomBridges,
+      // Tor type: the finished torrc (see TorConfig).
+      'torrc': torrc,
       // Psiphon config fields for the mode, added to the app's psiphon_config.json (see PsiphonExit.kt).
       'psiphonConfig': psiphonConfig == null ? null : jsonEncode(psiphonConfig),
       'sshConfig': sshConfig,
@@ -248,36 +257,6 @@ class VpnChannel {
     await WindowsCore.instance.stop();
     await WindowsPlatform.restoreSystemProxy();
   }
-
-  /// Starts the setup wizard's Tor with [bridges]; returns its HTTP proxy port (SetupTor.kt).
-  static Future<int> startSetupTor(List<String> bridges) async {
-    if (_isWindows) {
-      throw UnsupportedError('Setup wizard Tor is not available on Windows.');
-    }
-    return await _methods.invokeMethod<int>('startSetupTor', {
-          'bridges': bridges,
-        }) ??
-        0;
-  }
-
-  /// The setup wizard's Tor: bootstrap progress (0-100), whether it runs, and why it stopped.
-  static Future<({int progress, bool running, String? error})>
-  setupTorStatus() async {
-    if (_isWindows) {
-      return (progress: 0, running: false, error: 'Not available on Windows');
-    }
-    final m =
-        await _methods.invokeMapMethod<String, dynamic>('setupTorStatus') ??
-        const {};
-    return (
-      progress: (m['progress'] as int?) ?? 0,
-      running: m['running'] == true,
-      error: m['error'] as String?,
-    );
-  }
-
-  static Future<void> stopSetupTor() =>
-      _isWindows ? Future<void>.value() : _methods.invokeMethod('stopSetupTor');
 
   /// Starts the local ECH gateway (networking/), used when Cloudflare can't be reached directly.
   static Future<void> startEchGateway() => _isWindows

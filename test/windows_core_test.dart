@@ -172,6 +172,69 @@ class _CoreProcess extends Fake implements Process {
   }
 }
 
+/// A Tor control port (10831, the exit's) that answers like Tor: the cookie login, the event
+/// subscription and the current bootstrap phase.
+class _TorControl {
+  _TorControl._(this._server);
+
+  final ServerSocket _server;
+  final _sockets = <Socket>[];
+  final _subscribed = <Socket>[];
+  int _progress = 0;
+
+  static Future<_TorControl> bind() async {
+    final control = _TorControl._(
+      await ServerSocket.bind(InternetAddress.loopbackIPv4, 10831),
+    );
+    control._server.listen((socket) {
+      control._sockets.add(socket);
+      socket
+          .cast<List<int>>()
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())
+          .listen((line) {
+            if (line.startsWith('GETINFO')) {
+              socket.write(
+                '250-status/bootstrap-phase=NOTICE BOOTSTRAP '
+                'PROGRESS=${control._progress} TAG=x SUMMARY="x"\r\n250 OK\r\n',
+              );
+            } else {
+              if (line.startsWith('SETEVENTS')) control._subscribed.add(socket);
+              socket.write('250 OK\r\n');
+            }
+          }, onError: (Object _) {});
+    });
+    return control;
+  }
+
+  void bootstrap(int progress) {
+    _progress = progress;
+    // Like Tor, events only go to sockets that subscribed.
+    for (final socket in _subscribed) {
+      socket.write(
+        '650 STATUS_CLIENT NOTICE BOOTSTRAP PROGRESS=$progress TAG=x SUMMARY="x"\r\n',
+      );
+    }
+  }
+
+  Future<void> close() async {
+    for (final socket in _sockets) {
+      socket.destroy();
+    }
+    await _server.close();
+  }
+}
+
+/// What Tor writes into its data directory once its control port is up.
+Future<void> _writeCookie(Directory root) async {
+  final sep = Platform.pathSeparator;
+  final data = Directory('${root.path}${sep}BPB VPN${sep}tor${sep}data');
+  await data.create(recursive: true);
+  await File('${data.path}${sep}control_auth_cookie').writeAsBytes(
+    List.filled(32, 1),
+  );
+}
+
 void main() {
   late Directory directory;
   setUp(() async {
@@ -442,10 +505,15 @@ void main() {
   test('reports an unexpected Tor exit and stops the core', () async {
     final vpn = _CoreProcess();
     final exit = _ExitProcess();
+    final control = await _TorControl.bind();
+    addTearDown(control.close);
     final core = WindowsCore.forTesting(
       directory.path,
-      (executable, args, {workingDirectory}) async =>
-          executable.endsWith('bpb-core.exe') ? vpn : exit,
+      (executable, args, {workingDirectory}) async {
+        if (executable.endsWith('bpb-core.exe')) return vpn;
+        await _writeCookie(directory);
+        return exit;
+      },
     );
     final connected = core.events.firstWhere((e) => e['state'] == 'connected');
     final disconnected = core.events.firstWhere(
@@ -463,7 +531,7 @@ void main() {
     ).readAsString();
     expect(config, contains('SocksPort 127.0.0.1:10829'));
     expect(config, isNot(contains('Socks5Proxy')));
-    exit.line('[notice] Bootstrapped 100% (done): Done');
+    control.bootstrap(100);
     await connected.timeout(const Duration(seconds: 2));
     exit.finish(1);
     final event = await disconnected.timeout(const Duration(seconds: 2));
@@ -743,10 +811,15 @@ void main() {
     test('experimental VPN routes $name and app processes directly', () async {
       final vpn = _CoreProcess();
       final exit = _ExitProcess();
+      final control = name == 'tor' ? await _TorControl.bind() : null;
+      addTearDown(() => control?.close());
       final core = WindowsCore.forTesting(
         directory.path,
-        (executable, args, {workingDirectory}) async =>
-            executable.endsWith('bpb-core.exe') ? vpn : exit,
+        (executable, args, {workingDirectory}) async {
+          if (executable.endsWith('bpb-core.exe')) return vpn;
+          if (control != null) await _writeCookie(directory);
+          return exit;
+        },
         experimentalProcessBypass: true,
       );
       final originalRules = [
@@ -786,11 +859,11 @@ void main() {
       });
       expect(rules.skip(1).toList(), originalRules);
       expect(config['routing']!['rules'], same(originalRules));
-      exit.line(
-        name == 'tor'
-            ? '[notice] Bootstrapped 100% (done): Done'
-            : '{"event":"ready"}',
-      );
+      if (control != null) {
+        control.bootstrap(100);
+      } else {
+        exit.line('{"event":"ready"}');
+      }
       await connected.timeout(const Duration(seconds: 2));
       await core.stop();
     });

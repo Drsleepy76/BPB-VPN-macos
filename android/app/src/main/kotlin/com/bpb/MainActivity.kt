@@ -188,8 +188,7 @@ class MainActivity : FlutterActivity() {
                         exit = call.argument<String>("exit"),
                         exitDirect = call.argument<Boolean>("exitDirect") ?: false,
                         exitRegion = call.argument<String>("exitRegion") ?: "",
-                        torBridge = call.argument<String>("torBridge"),
-                        torCustomBridges = call.argument<List<String>>("torCustomBridges") ?: emptyList(),
+                        torrc = call.argument<String>("torrc"),
                         psiphonConfig = call.argument<String>("psiphonConfig"),
                         sshConfig = call.argument<String>("sshConfig"),
                         browserDialer = call.argument<Boolean>("browserDialer") ?: false,
@@ -337,12 +336,14 @@ class MainActivity : FlutterActivity() {
             }
             "installedApps" -> runInBackground(result) { installedApps() }
             "mitmCaExists" -> runInBackground(result) { MitmCa.exists(this) }
-            "startSetupTor" -> runInBackground(result) {
-                SetupTor.start(this, call.argument<List<String>>("bridges") ?: emptyList())
-                SetupTor.HTTP_PORT
-            }
-            "setupTorStatus" -> result.success(
-                mapOf("progress" to SetupTor.progress, "running" to SetupTor.running, "error" to SetupTor.error),
+            "torEnvironment" -> result.success(
+                mapOf(
+                    "libDir" to applicationInfo.nativeLibraryDir,
+                    "filesDir" to filesDir.absolutePath,
+                    "ptConfig" to runCatching {
+                        assets.open("tor_pt_config.json").bufferedReader().use { it.readText() }
+                    }.getOrNull(),
+                ),
             )
             "startEchGateway" -> runInBackground(result) {
                 CoreManager.invoke("ech.gateway")
@@ -355,10 +356,6 @@ class MainActivity : FlutterActivity() {
                     return
                 }
                 runInBackground(result) { CoreManager.invokeJson("dns.check", request).toString() }
-            }
-            "stopSetupTor" -> runInBackground(result) {
-                SetupTor.stop()
-                null
             }
             "saveMitmCa" -> runInBackground(result) {
                 MitmCa.save(this, call.argument<String>("cert")!!, call.argument<String>("key")!!)

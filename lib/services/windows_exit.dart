@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'tor/tor_controller.dart';
+import 'tor/tor_install.dart';
 import 'xray/builds/constants.dart';
 
 typedef StartWindowsExitProcess = Future<Process> Function(
@@ -28,8 +30,110 @@ class WindowsExitOptions {
   final Map<String, dynamic>? psiphonConfig;
 }
 
-class WindowsExit {
-  WindowsExit._(this._process, this.name, this._onDetail, this._onLog) {
+/// The exit process the Windows core runs beside Xray: Tor ([TorController]) or Psiphon.
+abstract class WindowsExit {
+  String get name;
+
+  /// Completes once the exit is connected; fails if it stops first.
+  Future<void> get ready;
+
+  /// When the exit ends: why, or null if [stop] ended it.
+  Future<String?> get done;
+  bool get exited;
+  Future<void> stop();
+
+  static Future<WindowsExit> start({
+    required WindowsExitOptions options,
+    required String assets,
+    required String dataRoot,
+    required StartWindowsExitProcess startProcess,
+    required void Function(String?) onDetail,
+    required void Function(String) onLog,
+  }) async {
+    if (options.name != 'tor' && options.name != 'psiphon') {
+      throw StateError('Unknown Windows exit: ${options.name}');
+    }
+    if (options.region.isNotEmpty &&
+        !RegExp(r'^[A-Za-z]{2}$').hasMatch(options.region)) {
+      throw StateError('Invalid exit region.');
+    }
+    final dir = Directory(_join(dataRoot, options.name));
+    await dir.create(recursive: true);
+    if (options.name == 'tor') {
+      final install = TorInstall.windows(assets, dataRoot);
+      final torConfig = await install.exitConfig(
+        region: options.region,
+        direct: options.direct,
+        bridge: options.torBridge,
+        customBridges: options.torCustomBridges,
+        ownerPid: pid,
+      );
+      return _TorExit(
+        await TorController.start(
+          install: install,
+          directory: dir.path,
+          workingDirectory: torConfig.bridges.isNotEmpty
+              ? install.workingDirectory
+              : null,
+          config: torConfig,
+          startProcess: startProcess,
+          onLog: onLog,
+          onDetail: onDetail,
+        ),
+      );
+    }
+    final executable = _join(assets, 'bpb-psiphon.exe');
+    final source = File(_join(assets, 'psiphon_config.json'));
+    final json = jsonDecode(await source.readAsString());
+    if (json is! Map) throw StateError('Invalid Psiphon configuration.');
+    final config = <String, dynamic>{
+      ...Map<String, dynamic>.from(json),
+      ...?options.psiphonConfig,
+      'ClientPlatform': 'Windows_BPB',
+      'DataRootDirectory': dir.path,
+      'EgressRegion': options.region,
+      if (!options.direct)
+        'UpstreamProxyURL': 'socks5://127.0.0.1:$exitUpstreamPort',
+      'BpbSocksListen': '127.0.0.1:$exitPort',
+      'BpbDnsListen': '127.0.0.1:$exitDnsPort',
+    };
+    if (options.direct) config.remove('UpstreamProxyURL');
+    final file = File(_join(dir.path, 'config.json'));
+    await file.writeAsString(jsonEncode(config), flush: true);
+    if (!await File(executable).exists()) {
+      throw StateError('Windows exit executable is missing: $executable');
+    }
+    final process = await startProcess(
+      executable,
+      ['-config', file.path],
+      workingDirectory: dir.path,
+    );
+    return _PsiphonExit(process, onDetail, onLog);
+  }
+
+  static String _join(String parent, String name) =>
+      '$parent${Platform.pathSeparator}$name';
+}
+
+class _TorExit implements WindowsExit {
+  _TorExit(this._tor);
+
+  final TorController _tor;
+
+  @override
+  String get name => 'tor';
+  @override
+  Future<void> get ready => _tor.ready;
+  @override
+  Future<String?> get done => _tor.done;
+  @override
+  bool get exited => _tor.exited;
+  @override
+  Future<void> stop() => _tor.stop();
+}
+
+class _PsiphonExit implements WindowsExit {
+  _PsiphonExit(this._process, this._onDetail, this._onLog) {
     _ready.future.ignore();
     final stdoutDone = Completer<void>();
     final stderrDone = Completer<void>();
@@ -64,7 +168,6 @@ class WindowsExit {
   }
 
   final Process _process;
-  final String name;
   final void Function(String?) _onDetail;
   final void Function(String) _onLog;
   late final Future<List<void>> _streamsDrained;
@@ -76,162 +179,17 @@ class WindowsExit {
   int _failedAttempts = 0;
   String? _lastError;
 
+  @override
+  String get name => 'psiphon';
+  @override
   Future<void> get ready => _ready.future;
+  @override
   Future<String?> get done => _done.future;
+  @override
   bool get exited => _exited;
-
-  static Future<WindowsExit> start({
-    required WindowsExitOptions options,
-    required String assets,
-    required String dataRoot,
-    required StartWindowsExitProcess startProcess,
-    required void Function(String?) onDetail,
-    required void Function(String) onLog,
-  }) async {
-    if (options.name != 'tor' && options.name != 'psiphon') {
-      throw StateError('Unknown Windows exit: ${options.name}');
-    }
-    if (options.region.isNotEmpty &&
-        !RegExp(r'^[A-Za-z]{2}$').hasMatch(options.region)) {
-      throw StateError('Invalid exit region.');
-    }
-    final dir = Directory(_join(dataRoot, options.name));
-    await dir.create(recursive: true);
-    late final String executable;
-    late final List<String> arguments;
-    var workingDirectory = dir.path;
-    if (options.name == 'psiphon') {
-      executable = _join(assets, 'bpb-psiphon.exe');
-      final source = File(_join(assets, 'psiphon_config.json'));
-      final json = jsonDecode(await source.readAsString());
-      if (json is! Map) throw StateError('Invalid Psiphon configuration.');
-      final config = <String, dynamic>{
-        ...Map<String, dynamic>.from(json),
-        ...?options.psiphonConfig,
-        'ClientPlatform': 'Windows_BPB',
-        'DataRootDirectory': dir.path,
-        'EgressRegion': options.region,
-        if (!options.direct)
-          'UpstreamProxyURL': 'socks5://127.0.0.1:$exitUpstreamPort',
-        'BpbSocksListen': '127.0.0.1:$exitPort',
-        'BpbDnsListen': '127.0.0.1:$exitDnsPort',
-      };
-      if (options.direct) config.remove('UpstreamProxyURL');
-      final file = File(_join(dir.path, 'config.json'));
-      await file.writeAsString(jsonEncode(config), flush: true);
-      arguments = ['-config', file.path];
-    } else {
-      final tor = _join(assets, 'tor-expert');
-      executable = _join(_join(tor, 'tor'), 'tor.exe');
-      final transports = _join(_join(tor, 'tor'), 'pluggable_transports');
-      final bridges = await _bridges(options, transports);
-      if (bridges.isNotEmpty) workingDirectory = transports;
-      final data = _join(dir.path, 'data');
-      final lines = [
-        'DataDirectory ${_quote(data)}',
-        'SocksPort 127.0.0.1:$exitPort',
-        'DNSPort 127.0.0.1:$exitDnsPort',
-        'GeoIPFile ${_quote(_join(_join(tor, 'data'), 'geoip'))}',
-        'GeoIPv6File ${_quote(_join(_join(tor, 'data'), 'geoip6'))}',
-        'Log notice stdout',
-        'ClientOnly 1',
-        'AvoidDiskWrites 1',
-        '__OwningControllerProcess $pid',
-        if (options.region.isNotEmpty) ...[
-          'ExitNodes {${options.region.toLowerCase()}}',
-          'StrictNodes 1',
-        ],
-        if (!options.direct) 'Socks5Proxy 127.0.0.1:$exitUpstreamPort',
-        if (bridges.isNotEmpty) ...[
-          'UseBridges 1',
-          r'ClientTransportPlugin meek_lite,obfs4,webtunnel exec .\lyrebird.exe',
-          r'ClientTransportPlugin snowflake exec .\lyrebird.exe',
-          for (final bridge in bridges) 'Bridge $bridge',
-        ],
-      ];
-      final file = File(_join(dir.path, 'torrc'));
-      await file.writeAsString('${lines.join('\n')}\n', flush: true);
-      arguments = ['-f', file.path];
-    }
-    if (!await File(executable).exists()) {
-      throw StateError('Windows exit executable is missing: $executable');
-    }
-    final process = await startProcess(
-      executable,
-      arguments,
-      workingDirectory: workingDirectory,
-    );
-    return WindowsExit._(process, options.name, onDetail, onLog);
-  }
-
-  static Future<List<String>> _bridges(
-    WindowsExitOptions options,
-    String transports,
-  ) async {
-    final type = options.torBridge;
-    if (!options.direct || type == null || type == 'direct') return [];
-    late List<String> bridges;
-    if (type == 'custom') {
-      bridges = options.torCustomBridges;
-    } else {
-      final json = jsonDecode(
-        await File(_join(transports, 'pt_config.json')).readAsString(),
-      );
-      final entries = json is Map ? json['bridges'] : null;
-      final value = entries is Map
-          ? entries[type == 'snowflake-amp' ? 'snowflake' : type]
-          : null;
-      if (value is! List || value.any((item) => item is! String)) {
-        throw StateError('No built-in $type bridges.');
-      }
-      bridges = value.cast<String>();
-      if (type == 'snowflake-amp') {
-        bridges = bridges.map((bridge) {
-          final parts = bridge.split(RegExp(r'\s+')).where((part) {
-            final key = part.split('=').first;
-            return !{'url', 'front', 'fronts', 'ampcache'}.contains(key);
-          });
-          return '${parts.join(' ')} url=https://snowflake-broker.torproject.net/ '
-              'ampcache=https://cdn.ampproject.org/ front=www.google.com';
-        }).toList();
-      }
-    }
-    if (bridges.isEmpty ||
-        bridges.any(
-          (bridge) =>
-              bridge.trim().isEmpty || bridge.contains(RegExp(r'[\r\n]')),
-        )) {
-      throw StateError('Invalid Tor bridges.');
-    }
-    return bridges;
-  }
-
-  static String _join(String parent, String name) =>
-      '$parent${Platform.pathSeparator}$name';
-
-  static String _quote(String path) =>
-      '"${path.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"';
 
   void _line(String line) {
     _onLog('$line\n');
-    if (name == 'tor') {
-      if (line.contains('[err]')) _lastError = line;
-      if (line.contains('Managed proxy at ') &&
-          line.contains('failed at launch.')) {
-        _lastError = 'Tor bridge transport failed to start. See the Tor log.';
-        if (!_ready.isCompleted) _ready.completeError(StateError(_lastError!));
-      }
-      final match = RegExp(r'Bootstrapped (\d+)%').firstMatch(line);
-      if (match != null) {
-        final progress = int.parse(match.group(1)!);
-        if (progress >= 100) {
-          _markReady();
-        } else if (!_connected) {
-          _onDetail('Tor · Bootstrapped $progress%');
-        }
-      }
-      return;
-    }
     if (!line.startsWith('{')) return;
     Object? decoded;
     try {
@@ -279,6 +237,7 @@ class WindowsExit {
     _process.kill();
   }
 
+  @override
   Future<void> stop() async {
     if (_stopping) {
       await done;
@@ -288,7 +247,6 @@ class WindowsExit {
     _stopping = true;
     if (!_exited) {
       await _process.stdin.close();
-      if (name == 'tor') _process.kill();
       try {
         await _process.exitCode.timeout(const Duration(seconds: 3));
       } on TimeoutException {

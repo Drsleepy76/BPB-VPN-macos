@@ -251,10 +251,8 @@ object ConfigStore {
         val exitDirect: Boolean = false,
         /** The exit's region (ISO code), or "" for the fastest. */
         val exitRegion: String = "",
-        /** Tor type: direct, a built-in bridge transport (snowflake / obfs4 / meek) or custom. */
-        val torBridge: String? = null,
-        /** Tor type's custom bridge lines. */
-        val torCustomBridges: List<String> = emptyList(),
+        /** Tor type: the finished torrc, built by the app (TorConfig); the service adds its pid. */
+        val torrc: String? = null,
         /** Psiphon config fields (JSON) for the mode, added to psiphon_config.json; or null. */
         val psiphonConfig: String? = null,
         /** SSH settings (JSON); the SSH SOCKS server runs inside the Go core process. */
@@ -277,8 +275,7 @@ object ConfigStore {
             .putString("exit", options.exit)
             .putBoolean("exitDirect", options.exitDirect)
             .putString("exitRegion", options.exitRegion)
-            .putString("torBridge", options.torBridge)
-            .putString("torCustomBridges", options.torCustomBridges.joinToString("\n"))
+            .putString("torrc", options.torrc)
             .putString("psiphonConfig", options.psiphonConfig)
             .putString("sshConfig", options.sshConfig)
             .putBoolean("browserDialer", options.browserDialer)
@@ -310,9 +307,7 @@ object ConfigStore {
             exit = prefs.getString("exit", null),
             exitDirect = prefs.getBoolean("exitDirect", false),
             exitRegion = prefs.getString("exitRegion", null) ?: "",
-            torBridge = prefs.getString("torBridge", null),
-            torCustomBridges = prefs.getString("torCustomBridges", null)
-                ?.split('\n')?.filter { it.isNotBlank() } ?: emptyList(),
+            torrc = prefs.getString("torrc", null),
             psiphonConfig = prefs.getString("psiphonConfig", null),
             sshConfig = prefs.getString("sshConfig", null),
             browserDialer = prefs.getBoolean("browserDialer", false),
