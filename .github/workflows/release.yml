@@ -1,8 +1,11 @@
-# Builds and publishes Android APKs and desktop archives. Run manually from Actions.
-# The release tag is v<version> from pubspec.yaml (version: 1.2.3 gives tag v1.2.3).
+# Builds and publishes Android APKs and desktop archives.
+# Run manually from Actions.
 #
-# Add KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD under
-# GitHub Settings → Secrets and variables → Actions.
+# The release tag is v<version> from pubspec.yaml.
+#
+# Required secrets:
+# KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD
+
 name: Release
 
 on:
@@ -27,83 +30,36 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
-
     steps:
       - uses: actions/checkout@v4
-
-      - name: Read version
-        id: version
+      - id: version
         run: python scripts/read_version.py
 
   desktop:
     needs: [core, psiphon, version]
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Linux rows can be added after its native app backend is implemented.
-          # Android keeps its own ABI-split build job below.
-          - os: windows
-            arch: x64
+          - arch: x64
             runner: windows-latest
-          - os: windows
-            arch: arm64
+          - arch: arm64
             runner: windows-11-arm
     runs-on: ${{ matrix.runner }}
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
 
     steps:
       - uses: actions/checkout@v4
 
-      # The Flutter build bundles assets/tor/, and staging copies the geo data next to the core.
-      - name: Fetch geo data
-        run: python scripts/fetch_geo.py
-
-      - name: Fetch Tor bridges
-        run: python scripts/fetch_tor_bridges.py
-
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/prepare
         with:
-          node-version: lts/*
+          platform: windows
+          arch: ${{ matrix.arch }}
 
-      - name: Minify worker
-        working-directory: worker
-        run: |
-          npm install --no-package-lock --no-audit --no-fund
-          npm run minify
-
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.47.7
-          channel: stable
-          cache: true
-
-      - name: Enable Windows desktop and resolve packages
-        run: |
-          flutter config --enable-windows-desktop
-          flutter pub get --enforce-lockfile
-
-      - name: Build Flutter Windows ${{ matrix.arch }} runner
-        run: flutter build windows --release --no-pub
-
-      - name: Fetch Windows Tor bundle
-        run: python scripts/fetch_tor.py windows --arch ${{ matrix.arch }}
-
-      - name: BPB core with Wintun (built by the Core workflow)
-        uses: actions/download-artifact@v4
-        with:
-          name: core-windows-${{ matrix.arch }}
-          path: dist/core/windows-${{ matrix.arch }}
-
-      - name: Psiphon (built by the Psiphon workflow)
-        uses: actions/download-artifact@v4
-        with:
-          name: psiphon-windows-${{ matrix.arch }}
-          path: dist/psiphon/windows-${{ matrix.arch }}
-
-      - name: Stage and package Windows ${{ matrix.arch }} release
-        run: python scripts/package_windows.py --arch ${{ matrix.arch }}
+      - name: Build and package Windows release
+        run: python scripts/build_windows.py --arch ${{ matrix.arch }}
 
       - uses: actions/upload-artifact@v4
         with:
@@ -121,60 +77,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch geo data
-        run: python scripts/fetch_geo.py
-
-      - name: Fetch Tor bridges
-        run: python scripts/fetch_tor_bridges.py
-
-      - uses: actions/setup-java@v4
+      - uses: ./.github/actions/prepare
         with:
-          distribution: temurin
-          java-version: '21'
+          platform: android
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: lts/*
-
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.47.7
-          channel: stable
-          cache: true
-
-      - name: BPB core (built by the Core workflow)
-        uses: actions/download-artifact@v4
-        with:
-          name: core-android
-          path: android/app/libs
-
-      - name: Psiphon (built by the Psiphon workflow)
-        uses: actions/download-artifact@v4
-        with:
-          pattern: psiphon-android-*
-          path: android/app/src/main/jniLibs
-          merge-multiple: true
-
-      - name: Tor and lyrebird (Tor Project's expert bundles)
-        run: python scripts/fetch_tor.py android
-
-      - name: Minify worker
-        working-directory: worker
-        run: |
-          npm install --no-package-lock --no-audit --no-fund
-          npm run minify
-
-      - run: flutter pub get --enforce-lockfile
-
-      - run: flutter test --no-pub
-
-      - name: Sign release APKs
+      - name: Build and sign release APKs
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: python scripts/package_android.py
+        run: python scripts/build_android.py
 
       - uses: actions/upload-artifact@v4
         with:

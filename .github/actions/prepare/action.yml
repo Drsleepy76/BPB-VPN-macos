@@ -1,0 +1,92 @@
+name: Prepare Release
+description: Set up the toolchain and fetch dependencies for a platform build
+
+inputs:
+  platform:
+    description: Target platform (android or windows)
+    required: true
+
+  arch:
+    description: Target architecture (x64 or arm64, Windows only)
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Java
+      if: inputs.platform == 'android'
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '21'
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: lts/*
+
+    - name: Fetch geo data
+      shell: bash
+      run: python scripts/fetch_geo.py
+
+    - name: Fetch Tor bridges
+      shell: bash
+      run: python scripts/fetch_tor_bridges.py
+
+    # Tor (arch is empty on Android)
+    - name: Fetch Tor
+      shell: bash
+      run: python scripts/fetch_tor.py ${{ inputs.platform }} ${{ inputs.arch }}
+
+    - name: Minify worker
+      shell: bash
+      working-directory: worker
+      run: |
+        npm install --no-package-lock --no-audit --no-fund
+        npm run minify
+
+    # BPB core
+    - name: Download Windows core
+      if: inputs.platform == 'windows'
+      uses: actions/download-artifact@v4
+      with:
+        name: core-windows-${{ inputs.arch }}
+        path: dist/core/windows-${{ inputs.arch }}
+
+    - name: Download Android core
+      if: inputs.platform == 'android'
+      uses: actions/download-artifact@v4
+      with:
+        name: core-android
+        path: android/app/libs
+
+    # Psiphon
+    - name: Download Windows Psiphon
+      if: inputs.platform == 'windows'
+      uses: actions/download-artifact@v4
+      with:
+        name: psiphon-windows-${{ inputs.arch }}
+        path: dist/psiphon/windows-${{ inputs.arch }}
+
+    - name: Download Android Psiphon
+      if: inputs.platform == 'android'
+      uses: actions/download-artifact@v4
+      with:
+        pattern: psiphon-android-*
+        path: android/app/src/main/jniLibs
+        merge-multiple: true
+
+    - name: Setup Flutter
+      uses: subosito/flutter-action@v2
+      with:
+        channel: stable
+        flutter-version: '3.47.7'
+        cache: true
+
+    - name: Resolve Flutter packages
+      shell: bash
+      run: flutter pub get --enforce-lockfile
+
+    - name: Run tests
+      shell: bash
+      run: flutter test --no-pub

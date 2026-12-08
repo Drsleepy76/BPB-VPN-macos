@@ -90,17 +90,16 @@ def fetch_windows(arch: str) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    subparsers = parser.add_subparsers(dest="platform", required=True)
-
-    subparsers.add_parser("android", help="Fetch Android expert bundles")
-    win = subparsers.add_parser("windows", help="Fetch Windows expert bundle")
-    win.add_argument("--arch", choices=("x64", "arm64"), required=True)
+    parser.add_argument("platform", choices=("android", "windows"))
+    parser.add_argument("arch", nargs="?", choices=("x64", "arm64"), help="Windows only")
 
     args = parser.parse_args()
     if args.platform == "android":
         fetch_android()
-    else:
+    elif args.arch:
         fetch_windows(args.arch)
+    else:
+        parser.error("windows requires an arch: x64 or arm64")
 
 
 if __name__ == "__main__":
