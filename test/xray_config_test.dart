@@ -324,7 +324,7 @@ void main() {
         'name': 'bpb',
         'MTU': 1500,
         'gateway': ['10.0.0.1/16', 'fc00::1/64'],
-        'dns': ['10.0.0.2'],
+        'dns': ['1.1.1.1'],
         'autoSystemRoutingTable': ['0.0.0.0/0', '::/0'],
         'autoSystemWfpBlockLeak': ['allexceptlan'],
         'autoOutboundsInterface': 'auto',
@@ -1103,7 +1103,7 @@ void main() {
 
       final inbounds = (c['inbounds'] as List).cast<Map>();
       expect(inbounds.map((i) => i['tag']), [
-        'tun',
+        'tun-in',
         'mixed-in',
         'tls-decrypt-h11',
         'tls-decrypt-h211',
@@ -1157,7 +1157,7 @@ void main() {
 
         final inbounds = (c['inbounds'] as List).cast<Map>();
         expect(inbounds.map((i) => i['tag']), [
-          'tun',
+          'tun-in',
           'mixed-in',
           '$exit-in',
           'tls-decrypt-h211',
@@ -1330,27 +1330,27 @@ void main() {
             'outboundTag': 'direct',
           },
           {
-            'inboundTag': ['tun', 'mixed-in'],
+            'inboundTag': ['tun-in', 'mixed-in'],
             'port': 53,
             'outboundTag': 'dns-out-exit',
           },
           {
-            'inboundTag': ['tun', 'mixed-in'],
+            'inboundTag': ['tun-in', 'mixed-in'],
             'domain': ['geosite:private'],
             'outboundTag': 'direct',
           },
           {
-            'inboundTag': ['tun', 'mixed-in'],
+            'inboundTag': ['tun-in', 'mixed-in'],
             'ip': ['10.10.34.0/24', '2001:4188:2:600:10:10:34:0/112'],
             'outboundTag': 'block',
           },
           {
-            'inboundTag': ['tun', 'mixed-in'],
+            'inboundTag': ['tun-in', 'mixed-in'],
             'ip': ['geoip:private'],
             'outboundTag': 'direct',
           },
           {
-            'inboundTag': ['tun', 'mixed-in'],
+            'inboundTag': ['tun-in', 'mixed-in'],
             'ip': ['0.0.0.0/0', '::/0'],
             'outboundTag': 'exit',
           },

@@ -33,9 +33,23 @@ class WindowsCore {
       executable,
       arguments,
       workingDirectory: workingDirectory,
+      environment: _exitEnvironment(executable),
     ),
     Platform.environment['LOCALAPPDATA'],
   );
+
+  // WinTun still hijacks dnscache even the process is bypassed in routing.
+  static Map<String, String>? _exitEnvironment(String executable) {
+    final lower = executable.toLowerCase();
+    if (!lower.endsWith('bpb-psiphon.exe') && !lower.endsWith('tor.exe')) {
+      return null;
+    }
+    final existing = Platform.environment['GODEBUG'];
+    final godebug = (existing == null || existing.isEmpty)
+        ? 'netdns=go'
+        : '$existing,netdns=go';
+    return {'GODEBUG': godebug};
+  }
   final String _directory;
   final CoreProcessStarter _startProcess;
   final String? _dataRoot;

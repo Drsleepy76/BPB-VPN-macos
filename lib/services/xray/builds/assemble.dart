@@ -106,14 +106,14 @@ List<inbound.Inbound> localInbounds(
     // Proxy mode has no VPN device: only the mixed inbound below.
     if (device.appMode == AppMode.vpn)
       inbound.Tun(
-        tag: ctx.isWindows ? 'tun-in' : 'tun',
+        tag: 'tun-in',
         name: ctx.isWindows ? 'bpb' : 'xray0',
         mtu: ctx.isWindows ? 1500 : device.mtu,
         sniffing: ctx.isWindows
             ? const inbound.Sniffing(destOverride: ['http', 'tls'])
             : sniffing,
         gateway: ctx.isWindows ? const ['10.0.0.1/16', 'fc00::1/64'] : const [],
-        dns: ctx.isWindows ? const ['10.0.0.2'] : const [],
+        dns: ctx.isWindows ? const ['1.1.1.1'] : const [],
         autoSystemRoutingTable: ctx.isWindows
             ? const ['0.0.0.0/0', '::/0']
             : const [],
