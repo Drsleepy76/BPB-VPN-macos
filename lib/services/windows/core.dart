@@ -145,11 +145,12 @@ class WindowsCore {
       );
     }
     final routedConfig = prepareConfig(config, proxyOnly: proxyOnly);
-    if (_transport != null) await _stop();
+    final kept = await _restartInPlace(proxyOnly: proxyOnly);
+    if (!kept && _transport != null) await _stop();
     await _exitCleanup;
     await _logs.flush();
     await _logs.clear();
-    await _launch(proxyOnly: proxyOnly, logOutput: true);
+    if (!kept) await _launch(proxyOnly: proxyOnly, logOutput: true);
     final gen = _generation;
     final client = _requireClient();
     try {
@@ -227,9 +228,43 @@ class WindowsCore {
         _logs.append(exit.name, '[App] Connection failed: $error\n');
       }
       await _close();
+      // A restart reported "connecting" without a connect() call to reset the status.
+      if (kept) _events.add({'state': 'disconnected', 'error': '$error'});
       rethrow;
     }
   });
+
+  /// Restart with a new config: stops the exit, Xray and SSH but keeps the core process, so
+  /// the state goes straight to connecting (no disconnected in between). False when there is
+  /// nothing to keep (not running, or it couldn't be stopped cleanly): the caller then does a
+  /// full stop and launch.
+  Future<bool> _restartInPlace({required bool proxyOnly}) async {
+    final client = _client;
+    if (_transport == null || client == null) return false;
+    if (!proxyOnly && !await File(_file('wintun.dll')).exists()) return false;
+    _events.add({'state': 'connecting', 'detail': 'Reconnecting…'});
+    try {
+      final exit = _exit;
+      _exit = null;
+      try {
+        if (exit != null) await exit.stop();
+      } finally {
+        if (await client.stopXray()) {
+          throw StateError('Windows core did not stop.');
+        }
+        if (_sshRunning) {
+          _sshRunning = false;
+          await client.stopSsh();
+        }
+      }
+    } catch (_) {
+      return false;
+    }
+    _connectedAt = null;
+    _totalUp = _totalDown = 0;
+    _stderr = '';
+    return true;
+  }
 
   Future<String> readLog(String name) => _logs.read(name);
 

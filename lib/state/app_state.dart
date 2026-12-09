@@ -380,7 +380,10 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     _redeployDue();
     unawaited(refreshUsage());
-    unawaited(refreshLocalIps());
+    // The first lookup of the exit / local IPs; later ones follow the connection state and
+    // network changes.
+    unawaited(refreshMyIps());
+    unawaited(refreshLocalIps(refreshIps: false));
     _lanTimer = Timer.periodic(
       const Duration(seconds: 5),
       (_) => refreshLocalIps(),
@@ -888,26 +891,40 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Looks up the exit IPs (tunnel when connected, local ISP when disconnected).
+  /// Looks up the exit IPs (tunnel when connected, local ISP when disconnected). The latest
+  /// call wins: an older lookup still in flight (another mode or network) is dropped.
+  int _ipsRequest = 0;
+
   Future<void> refreshMyIps() async {
-    if (loadingIps) return;
+    final request = ++_ipsRequest;
+    final connected = isConnected;
     loadingIps = true;
     notifyListeners();
+    MyIps? result;
     try {
-      myIps = await fetchMyIps(connected: isConnected);
+      result = await fetchMyIps(connected: connected);
     } finally {
-      loadingIps = false;
-      notifyListeners();
+      if (request == _ipsRequest) {
+        if (result != null) myIps = result;
+        loadingIps = false;
+        notifyListeners();
+      }
     }
   }
 
+  /// The exit IPs are being looked up, or are about to be (the connection is changing): the
+  /// home page shows … instead of the previous ones.
+  bool get waitingForIps => loadingIps || isBusy;
+
   /// The LAN and local ISP address can change (Wi-Fi switch, hotspot on/off), so it's re-checked often.
-  Future<void> refreshLocalIps() async {
+  /// [refreshIps] false: don't look up the IPs when the address changed (the first check at
+  /// startup, which has its own lookup).
+  Future<void> refreshLocalIps({bool refreshIps = true}) async {
     final ip = await lanIPv4();
     if (ip != lanIp) {
       lanIp = ip;
       notifyListeners();
-      if (!isConnected) {
+      if (refreshIps && !isConnected) {
         unawaited(refreshMyIps()); // Refresh local IP on network change
       }
     }

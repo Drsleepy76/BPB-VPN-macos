@@ -137,6 +137,10 @@ class VpnChannel {
           await WindowsCore.instance.stop();
           rethrow;
         }
+      } else {
+        // A restart from System proxy to another mode: put the previous proxy back
+        // (nothing to do when none was set).
+        await WindowsPlatform.restoreSystemProxy().catchError((_) {});
       }
       return;
     }

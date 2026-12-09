@@ -1,5 +1,4 @@
 import 'package:bpb/services/xray/models.dart';
-import 'package:bpb/state/app_state.dart';
 
 import '../../../models/settings.dart' show ExitNode;
 import '../context.dart';

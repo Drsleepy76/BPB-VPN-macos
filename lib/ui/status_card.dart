@@ -178,13 +178,17 @@ class _Metrics extends StatelessWidget {
     final connected = state.isConnected;
 
     Widget ip(String? info, {String? countryCode}) {
-      final text = ips == null
-          ? (state.loadingIps ? '…' : '—')
-          : info ?? (state.loadingIps ? '…' : 'Unavailable');
+      // Always … while the IPs are being looked up (or the connection is changing).
+      final waiting = state.waitingForIps;
+      final text = waiting
+          ? '…'
+          : ips == null
+          ? '—'
+          : info ?? 'Unavailable';
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (countryCode != null && countryCode.isNotEmpty) ...[
+          if (!waiting && countryCode != null && countryCode.isNotEmpty) ...[
             CountryFlag(countryCode: countryCode),
             const SizedBox(width: 5),
           ],
