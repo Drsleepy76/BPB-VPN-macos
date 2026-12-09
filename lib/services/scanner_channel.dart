@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
-import 'windows_core.dart';
+import 'windows/core.dart';
 
 enum ScanProtocol { vless, warp, masqueH2, masqueH3 }
 

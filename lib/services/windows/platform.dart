@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:flutter/services.dart';
 import 'package:pointycastle/export.dart';
 
-import 'mitm_ca.dart';
+import '../mitm_ca.dart';
 
 /// What the Android service does through platform channels, on Windows: the app's files, file
 /// dialogs, the browser, the MITM certificate and the system proxy.
@@ -18,12 +18,15 @@ class WindowsPlatform {
 
   static String _file(String name) => '$directory\\$name';
 
-  static Future<String> _powershell(String script) async {
-    final encoded = base64Encode(
-      Uint8List.fromList([
-        for (final unit in script.codeUnits) ...[unit & 0xff, unit >> 8],
-      ]),
-    );
+  /// The PowerShell scripts, shipped next to the exe as Flutter assets (see pubspec.yaml).
+  static String get _scripts =>
+      _file('data\\flutter_assets\\lib\\services\\windows\\scripts');
+
+  /// Runs `scripts/[name]` with [arguments] and returns what it wrote to stdout.
+  static Future<String> _script(
+    String name, [
+    List<String> arguments = const [],
+  ]) async {
     final result = await Process.run(
       'powershell.exe',
       [
@@ -34,8 +37,9 @@ class WindowsPlatform {
         'Hidden',
         '-ExecutionPolicy',
         'Bypass',
-        '-EncodedCommand',
-        encoded,
+        '-File',
+        '$_scripts\\$name',
+        ...arguments,
       ],
       stdoutEncoding: utf8,
       stderrEncoding: utf8,
@@ -52,19 +56,12 @@ class WindowsPlatform {
     return '${result.stdout}'.trim();
   }
 
-  static String _quote(String value) => "'${value.replaceAll("'", "''")}'";
-
   static Future<String?> _dialog(String kind, String initial) async {
-    final path = await _powershell('''
-Add-Type -AssemblyName System.Windows.Forms
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-\$owner = New-Object System.Windows.Forms.Form
-\$owner.TopMost = \$true
-\$dialog = New-Object System.Windows.Forms.${kind}FileDialog
-\$dialog.Filter = 'JSON files (*.json)|*.json|All files (*.*)|*.*'
-${kind == 'Save' ? '\$dialog.FileName = ${_quote(initial)}' : ''}
-if (\$dialog.ShowDialog(\$owner) -eq 'OK') { [Console]::Out.Write(\$dialog.FileName) }
-''');
+    final path = await _script('dialog.ps1', [
+      '-Kind',
+      kind,
+      if (initial.isNotEmpty) ...['-Initial', initial],
+    ]);
     return path.isEmpty ? null : path;
   }
 
@@ -101,10 +98,11 @@ if (\$dialog.ShowDialog(\$owner) -eq 'OK') { [Console]::Out.Write(\$dialog.FileN
 
   static String? _version;
 
-  /// The version Flutter put into the exe from pubspec.yaml.
-  static Future<String> appVersion() async => _version ??= await _powershell(
-    '(Get-Item -LiteralPath ${_quote(Platform.resolvedExecutable)}).VersionInfo.ProductVersion',
-  );
+  /// The version Flutter put into the exe from pubspec.yaml, without the +build number.
+  static Future<String> appVersion() async => _version ??= (await _script(
+    'util.ps1',
+    ['-Action', 'Version', '-Path', Platform.resolvedExecutable],
+  )).split('+').first;
 
   static Future<bool> mitmCaExists() async =>
       await File(_file(MitmCa.certFile)).exists() &&
@@ -134,9 +132,7 @@ if (\$dialog.ShowDialog(\$owner) -eq 'OK') { [Console]::Out.Write(\$dialog.FileN
   }
 
   static Future<bool> isAdministrator() async {
-    final result = await _powershell(
-      r'([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)',
-    );
+    final result = await _script('util.ps1', ['-Action', 'IsAdmin']);
     return result.toLowerCase() == 'true';
   }
 
@@ -225,37 +221,9 @@ if (\$dialog.ShowDialog(\$owner) -eq 'OK') { [Console]::Out.Write(\$dialog.FileN
       client.close();
     }
 
-    final updater = File('${updateDirectory.path}\\apply-update.ps1');
-    await updater.writeAsString(r'''
-param([int]$ProcessId, [string]$Archive, [string]$InstallDirectory, [string]$Executable)
-$ErrorActionPreference = 'Stop'
-try {
-  Wait-Process -Id $ProcessId -ErrorAction SilentlyContinue
-  Add-Type -AssemblyName System.IO.Compression.FileSystem
-  $zip = [System.IO.Compression.ZipFile]::OpenRead($Archive)
-  try {
-    foreach ($entry in $zip.Entries) {
-      if ([IO.Path]::IsPathRooted($entry.FullName) -or
-          $entry.FullName -split '[/\\]' -contains '..') {
-        throw 'The update archive contains an unsafe path.'
-      }
-    }
-  } finally { $zip.Dispose() }
-  $stage = Join-Path $env:TEMP ('bpb-update-' + [guid]::NewGuid().ToString('N'))
-  Expand-Archive -LiteralPath $Archive -DestinationPath $stage
-  if (-not (Test-Path -LiteralPath (Join-Path $stage 'bpb.exe') -PathType Leaf)) {
-    throw 'The archive does not contain bpb.exe.'
-  }
-  Copy-Item -Path (Join-Path $stage '*') -Destination $InstallDirectory -Recurse -Force
-  Start-Process -FilePath $Executable -WorkingDirectory $InstallDirectory
-  Remove-Item -LiteralPath $stage -Recurse -Force
-  Remove-Item -LiteralPath $Archive -Force
-} catch {
-  Add-Type -AssemblyName PresentationFramework
-  [System.Windows.MessageBox]::Show("BPB could not apply the update: $($_.Exception.Message)", 'BPB update') | Out-Null
-  if ($stage -and (Test-Path -LiteralPath $stage)) { Remove-Item -LiteralPath $stage -Recurse -Force }
-}
-''', flush: true);
+    // The updater overwrites the install folder, so it runs from a copy outside it.
+    final updater = await File('$_scripts\\apply-update.ps1')
+        .copy('${updateDirectory.path}\\apply-update.ps1');
 
     final result = await Process.start('powershell.exe', [
       '-NoProfile',
@@ -313,42 +281,17 @@ try {
     }
   }
 
-  static const _proxyRegistry =
-      r'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings';
-
-  static const _notify = r'''
-Add-Type -Namespace BPB -Name Wininet -MemberDefinition '[DllImport("wininet.dll")] public static extern bool InternetSetOption(IntPtr h, int o, IntPtr b, int l);'
-[void][BPB.Wininet]::InternetSetOption([IntPtr]::Zero, 39, [IntPtr]::Zero, 0)
-[void][BPB.Wininet]::InternetSetOption([IntPtr]::Zero, 37, [IntPtr]::Zero, 0)
-''';
-
   static String get _backup => '$_dataDirectory\\system_proxy_backup.json';
 
   /// Points Windows' system proxy at 127.0.0.1:[port], remembering the previous settings.
-  static Future<void> setSystemProxy(int port) => _powershell('''
-\$key = ${_quote(_proxyRegistry)}
-\$backup = ${_quote(_backup)}
-if (-not (Test-Path -LiteralPath \$backup)) {
-  \$p = Get-ItemProperty -LiteralPath \$key
-  New-Item -ItemType Directory -Force -Path (Split-Path \$backup) | Out-Null
-  @{ enable = \$p.ProxyEnable; server = \$p.ProxyServer; override = \$p.ProxyOverride } | ConvertTo-Json | Set-Content -LiteralPath \$backup
-}
-Set-ItemProperty -LiteralPath \$key -Name ProxyEnable -Value 1
-Set-ItemProperty -LiteralPath \$key -Name ProxyServer -Value '127.0.0.1:$port'
-Set-ItemProperty -LiteralPath \$key -Name ProxyOverride -Value 'localhost;127.*;10.*;172.16.*;172.17.*;172.18.*;172.19.*;172.2*;172.30.*;172.31.*;192.168.*;<local>'
-$_notify''');
+  static Future<void> setSystemProxy(int port) => _script(
+    'system-proxy.ps1',
+    ['-Action', 'Set', '-Backup', _backup, '-Port', '$port'],
+  );
 
   /// Puts back the system proxy settings saved by [setSystemProxy]; nothing if none were.
   static Future<void> restoreSystemProxy() async {
     if (!await File(_backup).exists()) return;
-    await _powershell('''
-\$key = ${_quote(_proxyRegistry)}
-\$backup = ${_quote(_backup)}
-\$old = Get-Content -LiteralPath \$backup -Raw | ConvertFrom-Json
-Set-ItemProperty -LiteralPath \$key -Name ProxyEnable -Value ([int]\$old.enable)
-if (\$old.server) { Set-ItemProperty -LiteralPath \$key -Name ProxyServer -Value \$old.server } else { Remove-ItemProperty -LiteralPath \$key -Name ProxyServer -ErrorAction SilentlyContinue }
-if (\$old.override) { Set-ItemProperty -LiteralPath \$key -Name ProxyOverride -Value \$old.override } else { Remove-ItemProperty -LiteralPath \$key -Name ProxyOverride -ErrorAction SilentlyContinue }
-Remove-Item -LiteralPath \$backup
-$_notify''');
+    await _script('system-proxy.ps1', ['-Action', 'Restore', '-Backup', _backup]);
   }
 }

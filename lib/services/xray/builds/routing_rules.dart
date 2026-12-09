@@ -1,4 +1,5 @@
 import 'package:bpb/services/xray/models.dart';
+import 'package:bpb/state/app_state.dart';
 
 import '../../../models/settings.dart' show ExitNode;
 import '../context.dart';
@@ -16,12 +17,13 @@ List<Rule> buildRoutingRules(
   final routing = ctx.profile.routing;
   final isServerlessPacket = ctx.isSlPacket;
   final isServerlessDns = ctx.isSlDns;
+  final listenners = ctx.isVpnMode ? ['tun-in', 'mixed-in'] : ['mixed-in'];
   final rules = <Rule>[
-    Rule(inboundTag: ['tun-in', 'mixed-in'], port: 53, outboundTag: dnsOutbound),
+    Rule(inboundTag: listenners, port: 53, outboundTag: dnsOutbound),
   ];
 
   final outTag = isBalancer ? 'all-proxies' : 'proxy';
-  final inboundTag = ctx.frontedExit ? ['tun-in', 'mixed-in'] : null;
+  final inboundTag = ctx.frontedExit ? listenners : null;
   // Through the connection itself: the remote DNS over VLESS / WARP (also with a Psiphon / Tor
   // exit, like BPB with a chain proxy, since the connection is up first), and Psiphon / Tor
   // reaching their servers as an exit (Serverless: with fragment).

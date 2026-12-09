@@ -3,9 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bpb/services/core/core.dart';
-import 'package:bpb/services/windows_core.dart';
-import 'package:bpb/services/windows_exit.dart';
-import 'package:bpb/services/windows_logs.dart';
+import 'package:bpb/services/windows/core.dart';
+import 'package:bpb/services/windows/exit.dart';
+import 'package:bpb/services/windows/logs.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _ExitProcess extends Fake implements Process {

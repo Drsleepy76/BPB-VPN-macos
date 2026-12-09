@@ -104,7 +104,7 @@ List<inbound.Inbound> localInbounds(
   final auth = device.lanAuth;
   return [
     // Proxy mode has no VPN device: only the mixed inbound below.
-    if (device.appMode == AppMode.vpn)
+    if (ctx.isVpnMode)
       inbound.Tun(
         tag: 'tun-in',
         name: ctx.isWindows ? 'bpb' : 'xray0',

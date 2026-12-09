@@ -52,6 +52,8 @@ class XrayContext {
   MasqueSettings get masque => profile.masque;
   ServerlessSettings get serverless => profile.serverless;
 
+  bool get isVpnMode => device.appMode == AppMode.vpn;
+  
   bool get isSlDns =>
       mode == ConnectionMode.serverless &&
       serverlessModeOf(device) == ServerlessMode.dns;

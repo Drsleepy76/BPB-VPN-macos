@@ -7,10 +7,10 @@ import 'package:flutter/services.dart';
 import 'mitm_ca.dart';
 import 'tor/tor_install.dart';
 import 'xray/builds/constants.dart' show localProxyPort;
-import 'windows_core.dart';
-import 'windows_exit.dart';
-import 'windows_platform.dart';
-import 'windows_utility.dart';
+import 'windows/core.dart';
+import 'windows/exit.dart';
+import 'windows/platform.dart';
+import 'windows/utility.dart';
 
 enum VpnStatus { disconnected, connecting, connected, disconnecting }
 

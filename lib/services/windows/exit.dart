@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'tor/tor_controller.dart';
-import 'tor/tor_install.dart';
-import 'xray/builds/constants.dart';
+import '../tor/tor_controller.dart';
+import '../tor/tor_install.dart';
+import '../xray/builds/constants.dart';
 
 typedef StartWindowsExitProcess = Future<Process> Function(
   String executable,

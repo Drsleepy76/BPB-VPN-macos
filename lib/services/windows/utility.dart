@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'core/core.dart';
+import '../core/core.dart';
 
 /// A long-lived bpb-core.exe for the work that doesn't need a connection: DNS server checks,
 /// the local ECH gateway and the cores' versions. It exits when the app does (its stdin closes).

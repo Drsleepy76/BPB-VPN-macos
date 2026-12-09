@@ -4,9 +4,9 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
-import 'core/core.dart';
-import 'windows_exit.dart';
-import 'windows_logs.dart';
+import '../core/core.dart';
+import 'exit.dart';
+import 'logs.dart';
 
 class WindowsCore {
   WindowsCore._(this._directory, this._startProcess, this._dataRoot)

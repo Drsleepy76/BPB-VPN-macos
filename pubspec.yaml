@@ -42,6 +42,9 @@ flutter:
     # scripts/fetch_tor_bridges.sh (required before building).
     - assets/tor/
     - assets/dns/
+    # PowerShell helpers the Windows build runs (file dialogs, system proxy, updater); they are read
+    # from data/flutter_assets next to the exe.
+    - lib/services/windows/scripts/
   fonts:
     - family: Baloo
       fonts:
