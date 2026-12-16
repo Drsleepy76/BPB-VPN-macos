@@ -1,9 +1,5 @@
 import 'dart:convert';
 
-/// The one control port of every Tor in the app (the exit and the wizard's; never both at
-/// once). TorExit.kt follows it on Android.
-const torControlPort = 10831;
-
 /// The wizard's HTTP CONNECT proxy (Dart's HttpClient has no SOCKS).
 const torHttpPort = 10832;
 
@@ -12,7 +8,6 @@ const torHttpPort = 10832;
 class TorConfig {
   const TorConfig({
     required this.dataDirectory,
-    this.ownerPid,
     this.socksPort,
     this.httpTunnelPort,
     this.dnsPort,
@@ -26,10 +21,6 @@ class TorConfig {
   });
 
   final String dataDirectory;
-
-  /// Tor exits by itself when this process does. Null: the one that starts Tor adds it (the
-  /// Android service, which can restart without the app).
-  final int? ownerPid;
 
   /// Null: no SOCKS port.
   final int? socksPort;
@@ -69,7 +60,6 @@ class TorConfig {
       'Log notice stdout',
       'ClientOnly 1',
       'AvoidDiskWrites 1',
-      if (ownerPid != null) '__OwningControllerProcess $ownerPid',
       if (region.isNotEmpty) ...[
         'ExitNodes {${region.toLowerCase()}}',
         'StrictNodes 1',

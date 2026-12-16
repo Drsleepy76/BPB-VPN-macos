@@ -4,13 +4,13 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/controlled_launch.dart';
 import '../core/core.dart';
-import 'exit.dart';
 import 'logs.dart';
 
 class WindowsCore {
-  WindowsCore._(this._directory, this._startProcess, this._dataRoot)
-    : _logs = WindowsLogs(_dataRoot),
+  WindowsCore._(this._directory, this._startProcess, String? dataRoot)
+    : _logs = WindowsLogs(dataRoot),
       _experimentalProcessBypass = const bool.fromEnvironment(
         'BPB_WINDOWS_EXPERIMENTAL_PROCESS_BYPASS',
         defaultValue: true,
@@ -23,7 +23,6 @@ class WindowsCore {
     String? dataRoot,
     bool? experimentalProcessBypass,
   }) : _directory = directory,
-       _dataRoot = dataRoot ?? directory,
        _logs = WindowsLogs(dataRoot ?? directory),
        _experimentalProcessBypass = experimentalProcessBypass ?? false;
 
@@ -33,26 +32,13 @@ class WindowsCore {
       executable,
       arguments,
       workingDirectory: workingDirectory,
-      environment: _exitEnvironment(executable),
     ),
     Platform.environment['LOCALAPPDATA'],
   );
 
   // WinTun still hijacks dnscache even the process is bypassed in routing.
-  static Map<String, String>? _exitEnvironment(String executable) {
-    final lower = executable.toLowerCase();
-    if (!lower.endsWith('bpb-psiphon.exe') && !lower.endsWith('tor.exe')) {
-      return null;
-    }
-    final existing = Platform.environment['GODEBUG'];
-    final godebug = (existing == null || existing.isEmpty)
-        ? 'netdns=go'
-        : '$existing,netdns=go';
-    return {'GODEBUG': godebug};
-  }
   final String _directory;
   final CoreProcessStarter _startProcess;
-  final String? _dataRoot;
   final WindowsLogs _logs;
   final bool _experimentalProcessBypass;
   final _events = StreamController<Map<String, Object?>>.broadcast();
@@ -64,14 +50,19 @@ class WindowsCore {
   CoreClient? _client;
   int _generation = 0;
   Future<void> _queue = Future.value();
+
+  /// How often [stop] was called. A start that finds it changed knows the user stopped it, and
+  /// does not connect.
+  int _stopRequests = 0;
+
+  /// Starts called and not finished yet: for them [stop] has something to cancel even before
+  /// the core process exists.
+  int _startsPending = 0;
   String _stderr = '';
   int _totalUp = 0;
   int _totalDown = 0;
   bool _scanning = false;
-  bool _sshRunning = false;
-  WindowsExit? _exit;
-  int? _connectedAt;
-  Future<void> _exitCleanup = Future.value();
+  _VpnLoop? _loop;
 
   String _file(String name) => '$_directory${Platform.pathSeparator}$name';
 
@@ -128,142 +119,117 @@ class WindowsCore {
     required bool proxyOnly,
     required bool verify,
     String? sshConfig,
-    WindowsExitOptions? exit,
-  }) => _serial(() async {
+    ControlledLaunch? controlled,
+  }) {
+    final stopsBefore = _stopRequests;
+    _startsPending++;
+    return _serial(
+      () => _connect(
+        config,
+        proxyOnly: proxyOnly,
+        verify: verify,
+        sshConfig: sshConfig,
+        controlled: controlled,
+        stopsBefore: stopsBefore,
+      ),
+    ).whenComplete(() => _startsPending--);
+  }
+
+  Future<void> _connect(
+    Map<String, dynamic> config, {
+    required bool proxyOnly,
+    required bool verify,
+    String? sshConfig,
+    ControlledLaunch? controlled,
+    required int stopsBefore,
+  }) async {
+    bool cancelled() => _stopRequests != stopsBefore;
+    if (cancelled()) {
+      // Stopped before this start ran. With a core process around, the queued stop ends it and
+      // reports; without one nothing else will.
+      if (_transport == null) _events.add({'state': 'disconnected'});
+      return;
+    }
     if (_scanning) {
       throw StateError('Stop the scanner before connecting.');
     }
-    if (exit != null && exit.name != 'tor' && exit.name != 'psiphon') {
-      throw StateError('Unknown Windows exit: ${exit.name}');
+    if (controlled != null && controlled.name != 'tor' && controlled.name != 'psiphon') {
+      throw StateError('Unknown controlled core: ${controlled.name}');
     }
-    if (exit != null &&
-        exit.direct &&
+    if (controlled != null &&
+        controlled.direct &&
         !proxyOnly &&
         !_experimentalProcessBypass) {
       throw UnsupportedError(
         'Direct Tor and Psiphon VPN connections are not yet available on Windows. Use proxy mode.',
       );
     }
+
     final routedConfig = prepareConfig(config, proxyOnly: proxyOnly);
-    final kept = await _restartInPlace(proxyOnly: proxyOnly);
-    if (!kept && _transport != null) await _stop();
-    await _exitCleanup;
-    await _logs.flush();
-    await _logs.clear();
-    if (!kept) await _launch(proxyOnly: proxyOnly, logOutput: true);
+    Map<String, dynamic>? ssh;
+    if (sshConfig != null && sshConfig.isNotEmpty) {
+      final decoded = jsonDecode(sshConfig);
+      if (decoded is! Map) {
+        throw StateError('Invalid SSH configuration.');
+      }
+      ssh = Map<String, dynamic>.from(decoded);
+      if (ssh.isEmpty) ssh = null;
+    }
+    final exit = controlled == null
+        ? null
+        : (Map<String, dynamic>.of(controlled.toJson())..remove('name'));
+
+    var reuse = _transport != null &&
+        _client != null &&
+        (proxyOnly || await File(_file('wintun.dll')).exists());
+    if (reuse && _loop != null) {
+      _loop!.superseded = true;
+      _events.add({'state': 'connecting', 'detail': 'Reconnecting…'});
+      try {
+        await _endConnection();
+      } catch (_) {
+        await _close();
+        reuse = false;
+      }
+    }
+    if (reuse) {
+      _stderr = '';
+      _totalUp = _totalDown = 0;
+    } else {
+      if (_transport != null) await _stop();
+      _events.add({'state': 'connecting'});
+      await _launch(proxyOnly: proxyOnly);
+    }
+
+    // Stopped while the core was starting: do not connect. The stop that is queued next closes
+    // the core and reports disconnected.
+    if (cancelled()) return;
+
     final gen = _generation;
     final client = _requireClient();
     try {
-      final log = routedConfig['log'];
-      if (log != null && log is! Map) {
-        throw StateError('Invalid Xray log configuration.');
-      }
-      if (sshConfig != null && sshConfig.isNotEmpty) {
-        final decodedSsh = jsonDecode(sshConfig);
-        if (decodedSsh is! Map) {
-          throw StateError('Invalid SSH configuration.');
-        }
-        await client.startSsh(Map<String, dynamic>.from(decodedSsh));
-        _sshRunning = true;
-      }
-      final xrayConfig = <String, dynamic>{
-        ...routedConfig,
-        'log': {
-          if (log is Map) ...Map<String, dynamic>.from(log),
-          'access': _logs.xrayPath,
-          'error': _logs.xrayPath,
-        },
-      };
-      final running = await client.startXray(
-        xrayConfig,
-        verify: exit == null && verify,
+      await client.startVpn(
+        config: routedConfig,
+        verify: verify,
+        ssh: ssh,
+        psiphon: controlled?.name == 'psiphon' ? exit : null,
+        tor: controlled?.name == 'tor' ? exit : null,
       );
-      if (!running) {
-        throw StateError('Windows core did not start.');
-      }
-      if (exit == null) {
-        _setConnected();
-      } else {
-        final root = _dataRoot;
-        if (root == null || root.isEmpty) {
-          throw StateError('LOCALAPPDATA is required for Windows exit data.');
-        }
-        WindowsExit? started;
-        _logs.append(
-          exit.name,
-          '[App] Starting ${exit.name}'
-          '${exit.direct && exit.name == 'tor' ? ' (${exit.torBridge ?? 'direct'})' : ''}.\n',
-        );
-        started = await WindowsExit.start(
-          options: exit,
-          assets: _directory,
-          dataRoot: '$root${Platform.pathSeparator}BPB VPN',
-          startProcess: _startProcess,
-          onLog: (line) => _logs.append(exit.name, line),
-          onDetail: (detail) {
-            if (started == null || !identical(_exit, started)) return;
-            _events.add({
-              'state': _connectedAt == null ? 'connecting' : 'connected',
-              'connectedAt': ?_connectedAt,
-              'detail': detail,
-            });
-          },
-        );
-        if (_generation != gen || _transport == null) {
-          await started.stop();
-          throw StateError('Windows core exited while starting the exit.');
-        }
-        _exit = started;
-        _events.add({
-          'state': 'connecting',
-          'detail': exit.name == 'tor'
-              ? 'Tor · Bootstrapped 0%'
-              : 'Psiphon · Finding a server…',
-        });
-        unawaited(_monitorExit(started, verify: verify));
-      }
     } catch (error) {
-      _logs.append('xray', '[App] Connection failed: $error\n');
-      if (exit != null) {
-        _logs.append(exit.name, '[App] Connection failed: $error\n');
+      if (reuse) {
+        _events.add({'state': 'disconnected', 'error': '$error'});
+      } else {
+        await _close();
       }
-      await _close();
-      // A restart reported "connecting" without a connect() call to reset the status.
-      if (kept) _events.add({'state': 'disconnected', 'error': '$error'});
       rethrow;
     }
-  });
 
-  /// Restart with a new config: stops the exit, Xray and SSH but keeps the core process, so
-  /// the state goes straight to connecting (no disconnected in between). False when there is
-  /// nothing to keep (not running, or it couldn't be stopped cleanly): the caller then does a
-  /// full stop and launch.
-  Future<bool> _restartInPlace({required bool proxyOnly}) async {
-    final client = _client;
-    if (_transport == null || client == null) return false;
-    if (!proxyOnly && !await File(_file('wintun.dll')).exists()) return false;
-    _events.add({'state': 'connecting', 'detail': 'Reconnecting…'});
-    try {
-      final exit = _exit;
-      _exit = null;
-      try {
-        if (exit != null) await exit.stop();
-      } finally {
-        if (await client.stopXray()) {
-          throw StateError('Windows core did not stop.');
-        }
-        if (_sshRunning) {
-          _sshRunning = false;
-          await client.stopSsh();
-        }
-      }
-    } catch (_) {
-      return false;
-    }
-    _connectedAt = null;
-    _totalUp = _totalDown = 0;
-    _stderr = '';
-    return true;
+    final loop = _VpnLoop(gen);
+    _loop = loop;
+    loop.done = _pollVpn(loop, client);
+    unawaited(loop.done.then((_) => _serial(() async {
+      if (identical(_loop, loop) && loop.ended) await _close();
+    })));
   }
 
   Future<String> readLog(String name) => _logs.read(name);
@@ -272,39 +238,7 @@ class WindowsCore {
 
   Future<void> clearLog() => _logs.clear();
 
-  void _setConnected() {
-    _connectedAt = DateTime.now().millisecondsSinceEpoch;
-    _events.add({'state': 'connected', 'connectedAt': _connectedAt});
-  }
-
-  Future<void> _monitorExit(WindowsExit exit, {required bool verify}) async {
-    try {
-      await exit.ready;
-      await _serial(() async {
-        if (!identical(_exit, exit)) return;
-        if (exit.exited) throw StateError('${exit.name} stopped.');
-        if (verify) await _requireClient().measureDelay();
-        if (exit.exited) throw StateError('${exit.name} stopped.');
-        _setConnected();
-      });
-      final error = await exit.done;
-      if (error != null) throw StateError(error);
-    } catch (error) {
-      await _serial(() async {
-        if (!identical(_exit, exit)) return;
-        try {
-          await _stop(error: error is StateError ? error.message : '$error');
-        } catch (_) {
-          // _stop reports cleanup failures through the state stream.
-        }
-      });
-    }
-  }
-
-  Future<void> _launch({
-    required bool proxyOnly,
-    bool logOutput = false,
-  }) async {
+  Future<void> _launch({required bool proxyOnly}) async {
     if (!await File(_executable).exists()) {
       throw StateError('Windows core is missing: $_executable');
     }
@@ -319,7 +253,6 @@ class WindowsCore {
     }
     _stderr = '';
     _totalUp = _totalDown = 0;
-    _sshRunning = false;
     final gen = ++_generation;
 
     final transport = ProcessCoreTransport(
@@ -328,7 +261,6 @@ class WindowsCore {
       startProcess: _startProcess,
       onStderr: (text) {
         if (_generation != gen) return;
-        if (logOutput) _logs.append('xray', text);
         _stderr += text;
         if (_stderr.length > 16384) {
           _stderr = _stderr.substring(_stderr.length - 16384);
@@ -342,78 +274,101 @@ class WindowsCore {
 
     try {
       await transport.ensureStarted();
-      await client.init(_directory);
+      await client.init(_directory, logDir: _logs.directoryPath);
     } catch (_) {
       await _close();
       rethrow;
     }
   }
 
-  Future<void> stop() => _serial(_stop);
-
-  Future<void> _stop({String? error}) async {
-    if (_transport == null) {
-      await _exitCleanup;
-      await _logs.flush();
-      return;
-    }
-    _events.add({'state': 'disconnecting'});
+  Future<void> _pollVpn(_VpnLoop loop, CoreClient client) async {
     try {
-      try {
-        final exit = _exit;
-        _exit = null;
-        try {
-          if (exit != null) await exit.stop();
-        } finally {
-          final client = _client;
-          if (client != null) {
-            final running = await client.stopXray();
-            if (running) {
-              throw StateError('Windows core did not stop.');
-            }
-            if (_sshRunning) {
-              _sshRunning = false;
-              await client.stopSsh();
-            }
+      while (_generation == loop.generation) {
+        final events = await client.pollVpn(timeoutMs: 1000);
+        for (final event in events) {
+          final state = event['state'];
+          // After a stop was asked for, only the way down is shown: a late "connecting" or
+          // "connected" (a check that was running) must not bring the button back.
+          final late = loop.stopRequested &&
+              state != 'disconnecting' &&
+              state != 'disconnected';
+          if (!loop.superseded && !late) {
+            _events.add(Map<String, Object?>.from(event));
+          }
+          if (state == 'disconnected') {
+            loop.ended = true;
+            return;
           }
         }
-      } finally {
-        await _close();
       }
+    } catch (_) {
+      // The unexpected-exit handler reports a core process failure.
+      return;
+    }
+  }
+
+  Future<void> _endConnection() async {
+    final loop = _loop;
+    if (loop == null) return;
+    await _requireClient().stopVpn();
+    await loop.done.timeout(const Duration(seconds: 5), onTimeout: () {});
+    _loop = null;
+  }
+
+  /// Stops the connection. The app shows "disconnecting" at once, before the stop itself runs
+  /// (it waits for the start in progress, if any), as on Android.
+  Future<void> stop() {
+    _stopRequests++;
+    final loop = _loop;
+    if (loop != null && !loop.ended) {
+      loop.stopRequested = true;
+      _events.add({'state': 'disconnecting'});
+    } else if (_startsPending > 0) {
+      _events.add({'state': 'disconnecting'});
+    }
+    return _serial(_stop);
+  }
+
+  Future<void> _stop() async {
+    if (_transport == null) return;
+    final loop = _loop;
+    try {
+      await _endConnection();
     } catch (failure) {
-      _connectedAt = null;
+      await _close();
       _events.add({'state': 'disconnected', 'error': '$failure'});
       rethrow;
     }
-    _connectedAt = null;
-    if (error != null) {
-      _logs.append('xray', '[App] Connection stopped: $error\n');
-      await _logs.flush();
+    if (loop == null || !loop.ended) {
+      _events.add({'state': 'disconnected'});
     }
-    _events.add({'state': 'disconnected', 'error': error});
+    await _close();
   }
 
-  Future<int> measureDelay() => _serial(() => _requireClient().measureDelay());
+  // The requests below do not change the core's state, and the core answers requests
+  // concurrently, so they do not wait in the queue of start and stop: a slow exit-IP lookup must
+  // never hold up a disconnect.
 
-  Future<Map<String, dynamic>> myIp(String url) => _serial(() async {
+  Future<int> measureDelay() => _requireClient().measureDelay();
+
+  Future<Map<String, dynamic>> myIp(String url) async {
     final res = await _requireClient().myIp(url);
     return res.toJson();
-  });
+  }
 
-  Future<String> sshHostKey() => _serial(() => _requireClient().sshHostKey());
+  Future<String> sshHostKey() => _requireClient().sshHostKey();
 
-  Future<({int up, int down, int totalUp, int totalDown})> traffic() =>
-      _serial(() async {
-        final sample = await _requireClient().traffic();
-        _totalUp += sample.proxyUp;
-        _totalDown += sample.proxyDown;
-        return (
-          up: sample.proxyUp,
-          down: sample.proxyDown,
-          totalUp: _totalUp,
-          totalDown: _totalDown,
-        );
-      });
+  Future<({int up, int down, int totalUp, int totalDown})> traffic() async {
+    final sample = await _requireClient().traffic();
+    _totalUp += sample.proxyUp;
+    _totalDown += sample.proxyDown;
+    return (
+      up: sample.proxyUp,
+      down: sample.proxyDown,
+      totalUp: _totalUp,
+      totalDown: _totalDown,
+    );
+  }
 
   Future<String> scannerCidrs() => _serial(() async {
     final temporary = _transport == null;
@@ -498,18 +453,10 @@ class WindowsCore {
     if (_generation != gen) return;
     _transport = null;
     _client = null;
-    _sshRunning = false;
+    _loop = null;
     final message = _stderr.trim().isEmpty
         ? 'Windows core exited (code $code).'
         : _stderr.trim();
-    final exit = _exit;
-    _exit = null;
-    _connectedAt = null;
-    if (exit != null) {
-      _exitCleanup = _finishUnexpectedExit(exit, message);
-      unawaited(_exitCleanup);
-      return;
-    }
     if (_scanning) {
       _scannerEvents.addError(StateError(message));
       _scanning = false;
@@ -518,28 +465,26 @@ class WindowsCore {
     }
   }
 
-  Future<void> _finishUnexpectedExit(WindowsExit exit, String message) async {
-    try {
-      await exit.stop();
-      await _logs.flush();
-      _events.add({'state': 'disconnected', 'error': message});
-    } catch (error) {
-      _events.add({
-        'state': 'disconnected',
-        'error': '$message; cleanup: $error',
-      });
-    }
-  }
-
   Future<void> _close() async {
     _generation++;
     final transport = _transport;
     _transport = null;
     _client = null;
-    _sshRunning = false;
+    _loop = null;
     if (transport != null) {
       await transport.close();
     }
-    await _logs.flush();
   }
+}
+
+class _VpnLoop {
+  _VpnLoop(this.generation);
+
+  final int generation;
+  bool superseded = false;
+
+  /// [WindowsCore.stop] was called: later connecting / connected events are dropped.
+  bool stopRequested = false;
+  bool ended = false;
+  Future<void> done = Future.value();
 }

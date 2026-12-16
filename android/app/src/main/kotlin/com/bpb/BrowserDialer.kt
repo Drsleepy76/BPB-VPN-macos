@@ -17,7 +17,7 @@ import org.json.JSONObject
  */
 object BrowserDialer {
     private const val TAG = "BpbBrowserDialer"
-    // Not 10831: TorExit's control port.
+    // Not 10831: Tor's control port (torControlPort in constants.dart).
     private const val ADDRESS = "127.0.0.1:10832"
 
     private val mainHandler = Handler(Looper.getMainLooper())

@@ -26,7 +26,7 @@ func scannerState(c *Core, _ none) (any, error) {
 	return running{c.scan.IsRunning()}, nil
 }
 
-type pollParams struct {
+type scannerPollParams struct {
 	TimeoutMs int `json:"timeoutMs"`
 }
 
@@ -35,7 +35,7 @@ type polled struct {
 }
 
 // pollEvents waits up to the timeout for the next scanner event.
-func pollEvents(c *Core, p pollParams) (any, error) {
+func pollEvents(c *Core, p scannerPollParams) (any, error) {
 	event := c.scan.PollEvent(p.TimeoutMs)
 	if event == "" {
 		return polled{}, nil

@@ -56,11 +56,12 @@ class CoreClient {
 
   CoreClient(this._transport);
 
-  /// Initializes the core with the absolute directory containing `geoip.dat`,
-  /// `geosite.dat`, and certificates. Must be called before `xray.start`,
-  /// `geo.cidrs`, or `scanner.start`.
-  Future<void> init(String assetDir) async {
-    await _transport.send('core.init', {'assetDir': assetDir});
+  /// Initializes the core with its asset directory and optional log directory.
+  Future<void> init(String assetDir, {String? logDir}) async {
+    await _transport.send('core.init', {
+      'assetDir': assetDir,
+      if (logDir != null && logDir.isNotEmpty) 'logDir': logDir,
+    });
   }
 
   /// Returns the bundled Xray version string.
@@ -129,6 +130,59 @@ class CoreClient {
   /// Configures the browser dialer listen address (`""` disables it).
   Future<void> setBrowserDialer(String address) async {
     await _transport.send('xray.browserDialer', {'address': address});
+  }
+
+  /// Starts a VPN connection using the supplied Xray config and optional exits.
+  Future<void> startVpn({
+    required Map<String, dynamic> config,
+    int tunFd = 0,
+    bool verify = false,
+    Map<String, dynamic>? ssh,
+    Map<String, dynamic>? psiphon,
+    Map<String, dynamic>? tor,
+  }) async {
+    await _transport.send('vpn.start', {
+      'config': config,
+      'tunFd': tunFd,
+      'verify': verify,
+      'ssh': ?ssh,
+      'psiphon': ?psiphon,
+      'tor': ?tor,
+    });
+  }
+
+  /// Stops the active VPN connection.
+  Future<void> stopVpn() async {
+    await _transport.send('vpn.stop');
+  }
+
+  /// Returns the latest VPN state event.
+  Future<Map<String, dynamic>> vpnState() async {
+    return _transport.send('vpn.state');
+  }
+
+  /// Polls VPN events, waiting up to 5000 ms and optionally limiting the batch.
+  Future<List<Map<String, dynamic>>> pollVpn({int timeoutMs = 1000, int? max}) async {
+    final data = await _transport.send('vpn.poll', {
+      'timeoutMs': timeoutMs.clamp(0, 5000).toInt(),
+      'max': ?max,
+    });
+    if (!data.containsKey('events')) return [];
+    final events = data['events'];
+    if (events is! List) {
+      throw const CoreException('Invalid VPN events.', method: 'vpn.poll');
+    }
+    final result = <Map<String, dynamic>>[];
+    for (final event in events) {
+      if (event is Map<String, dynamic>) {
+        result.add(event);
+      } else if (event is Map) {
+        result.add(Map<String, dynamic>.from(event));
+      } else {
+        throw const CoreException('Invalid VPN events.', method: 'vpn.poll');
+      }
+    }
+    return result;
   }
 
   /// Starts the SSH SOCKS proxy exit (`127.0.0.1:1080`) from the profile's SSH
@@ -222,6 +276,58 @@ class CoreClient {
     throw const CoreException('Invalid scanner event.', method: 'events.poll');
   }
 
+  Future<({int session, bool running})> startPsiphon({
+    required String binary,
+    required String dataDir,
+    required Map<String, dynamic> config,
+  }) async {
+    final data = await _transport.send('psiphon.start', {
+      'binary': binary,
+      'dataDir': dataDir,
+      'config': config,
+    });
+    return _readStarted(data, 'psiphon.start');
+  }
+
+  Future<bool> stopPsiphon() async => _readRunning(await _transport.send('psiphon.stop'), 'psiphon.stop');
+  Future<({bool running, int session})> psiphonState() async => _readSessionState(await _transport.send('psiphon.state'), 'psiphon.state');
+  Future<Map<String, dynamic>> pollPsiphon({required int session, int timeoutMs = 1000, int? max}) async {
+    return _transport.send('psiphon.poll', {
+      'session': session,
+      'timeoutMs': timeoutMs.clamp(0, 5000),
+      'max': ?max,
+    });
+  }
+
+  Future<({int session, bool running})> startTor({
+    required String binary,
+    required String dataDir,
+    required String torrc,
+    required int controlPort,
+    required String cookiePath,
+    String? workingDir,
+  }) async {
+    final data = await _transport.send('tor.start', {
+      'binary': binary,
+      'dataDir': dataDir,
+      'torrc': torrc,
+      'controlPort': controlPort,
+      'cookiePath': cookiePath,
+      if (workingDir != null && workingDir.isNotEmpty) 'workingDir': workingDir,
+    });
+    return _readStarted(data, 'tor.start');
+  }
+
+  Future<bool> stopTor() async => _readRunning(await _transport.send('tor.stop'), 'tor.stop');
+  Future<({bool running, int session})> torState() async => _readSessionState(await _transport.send('tor.state'), 'tor.state');
+  Future<Map<String, dynamic>> pollTor({required int session, int timeoutMs = 1000, int? max}) async {
+    return _transport.send('tor.poll', {
+      'session': session,
+      'timeoutMs': timeoutMs.clamp(0, 5000),
+      'max': ?max,
+    });
+  }
+
   /// Closes the underlying transport.
   Future<void> close() => _transport.close();
 
@@ -231,5 +337,23 @@ class CoreClient {
       throw CoreException('Invalid running state.', method: method);
     }
     return running;
+  }
+
+  static ({int session, bool running}) _readStarted(Map<String, dynamic> data, String method) {
+    final session = data['session'];
+    final running = data['running'];
+    if (session is! num || running is! bool) {
+      throw CoreException('Invalid start response.', method: method);
+    }
+    return (session: session.toInt(), running: running);
+  }
+
+  static ({bool running, int session}) _readSessionState(Map<String, dynamic> data, String method) {
+    final running = data['running'];
+    final session = data['session'];
+    if (running is! bool || (session != null && session is! num)) {
+      throw CoreException('Invalid state response.', method: method);
+    }
+    return (running: running, session: (session as num?)?.toInt() ?? 0);
   }
 }

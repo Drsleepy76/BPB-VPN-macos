@@ -30,6 +30,11 @@ import '../services/xray/xray_config_builder.dart';
 /// The app's state. Settings live in three stores (see models/settings.dart): the profile,
 /// [device] (this phone only) and secrets (the Cloudflare accounts with their tokens, UUIDs
 /// and deployments, encrypted). Each deployment has its own VLESS settings.
+/// A connect that the user stopped (Disconnect) before the platform had started it.
+class _StartCancelled implements Exception {
+  const _StartCancelled();
+}
+
 class AppState extends ChangeNotifier {
   static const _kProfile = 'profile';
   static const _kDevice = 'device';
@@ -573,6 +578,10 @@ class AppState extends ChangeNotifier {
         unawaited(refreshMyIps());
         unawaited(refreshUsage());
         _redeployDue(); // The API may only be reachable through the tunnel.
+      } else if (!wasConnected) {
+        // Connected again after a check (a network change): the exit IPs may be different now,
+        // so they are looked up again (the lookup in flight, if any, is dropped).
+        unawaited(refreshMyIps());
       }
     } else {
       _trafficTimer?.cancel();
@@ -625,8 +634,13 @@ class AppState extends ChangeNotifier {
   Future<void> toggle() =>
       status == VpnStatus.disconnected ? connect() : disconnect();
 
+  /// Bumped by every connect and by [disconnect]: a start that finds it changed was stopped by
+  /// the user while it was still preparing (permission, config), and must not connect.
+  int _attempt = 0;
+
   Future<void> connect() async {
     if (isBusy) return;
+    final attempt = ++_attempt;
     error = null;
     status = VpnStatus.connecting;
     notifyListeners();
@@ -634,6 +648,7 @@ class AppState extends ChangeNotifier {
       if (!await VpnChannel.prepare(vpn: !proxyMode)) {
         throw StateError('VPN permission denied');
       }
+      if (attempt != _attempt) throw const _StartCancelled();
       // First WARP / MASQUE connection: register the account, which also gives its endpoints.
       final warp = profile.warp, masque = profile.masque;
       if (mode.isWarp && (warp.account == null || warp.endpoints.isEmpty)) {
@@ -667,7 +682,11 @@ class AppState extends ChangeNotifier {
               : 'Update the worker first: Settings → Cloudflare accounts.',
         );
       }
-      await _start();
+      await _start(attempt);
+    } on _StartCancelled {
+      // Nothing was started, so no state event will come: the button goes back by itself.
+      status = VpnStatus.disconnected;
+      notifyListeners();
     } catch (e) {
       status = VpnStatus.disconnected;
       error = e is StateError ? e.message : '$e';
@@ -675,12 +694,16 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<void> disconnect() => VpnChannel.stop();
+  Future<void> disconnect() async {
+    _attempt++; // a connect that is still preparing is cancelled
+    await VpnChannel.stop();
+  }
 
   Future<void> reconnect() async {
     if (status == VpnStatus.disconnected) return connect();
     // Starting again replaces the running session in the service.
     needsReconnect = false;
+    final attempt = _attempt;
     // Switching from Proxy to VPN mode needs the VPN permission.
     if (!await VpnChannel.prepare(vpn: !proxyMode)) {
       error = 'VPN permission denied';
@@ -688,15 +711,18 @@ class AppState extends ChangeNotifier {
       return;
     }
     try {
-      await _start();
+      await _start(attempt);
+    } on _StartCancelled {
+      // Disconnect was pressed meanwhile: it stops the running session itself.
     } catch (e) {
       error = e is StateError ? e.message : '$e';
       notifyListeners();
     }
   }
 
-  Future<void> _start() async {
+  Future<void> _start(int attempt) async {
     final build = await buildConfig();
+    if (attempt != _attempt) throw const _StartCancelled();
     // The Psiphon / Tor types connect directly. As an exit, Psiphon / Tor run only when the
     // config has their upstream inbound.
     final exitType = switch (mode) {
@@ -756,6 +782,9 @@ class AppState extends ChangeNotifier {
           variant == ConnectionVariant.browserDialer,
       verifyConnection: mode.verifiesConnection,
     );
+    // Disconnect was pressed while the platform was starting (its stop found nothing to stop
+    // yet): stop what has just been started.
+    if (attempt != _attempt) await VpnChannel.stop();
   }
 
   bool renewingWarp = false;
@@ -924,7 +953,10 @@ class AppState extends ChangeNotifier {
     if (ip != lanIp) {
       lanIp = ip;
       notifyListeners();
-      if (refreshIps && !isConnected) {
+      // Only when really disconnected: while the connection is checking itself after this very
+      // network change (connecting), a lookup would run as "disconnected" and replace the
+      // tunnel IPs with the local one.
+      if (refreshIps && status == VpnStatus.disconnected) {
         unawaited(refreshMyIps()); // Refresh local IP on network change
       }
     }

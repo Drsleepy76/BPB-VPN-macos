@@ -185,11 +185,7 @@ class MainActivity : FlutterActivity() {
                         mtu = call.argument<Int>("mtu") ?: 1500,
                         appendHttpProxy = call.argument<Boolean>("appendHttpProxy") ?: false,
                         proxyOnly = call.argument<Boolean>("proxyOnly") ?: false,
-                        exit = call.argument<String>("exit"),
-                        exitDirect = call.argument<Boolean>("exitDirect") ?: false,
-                        exitRegion = call.argument<String>("exitRegion") ?: "",
-                        torrc = call.argument<String>("torrc"),
-                        psiphonConfig = call.argument<String>("psiphonConfig"),
+                        controlled = call.argument<String>("controlled"),
                         sshConfig = call.argument<String>("sshConfig"),
                         browserDialer = call.argument<Boolean>("browserDialer") ?: false,
                         verifyConnection = call.argument<Boolean>("verifyConnection") ?: false,
@@ -342,6 +338,15 @@ class MainActivity : FlutterActivity() {
                     "filesDir" to filesDir.absolutePath,
                     "ptConfig" to runCatching {
                         assets.open("tor_pt_config.json").bufferedReader().use { it.readText() }
+                    }.getOrNull(),
+                ),
+            )
+            "psiphonEnvironment" -> result.success(
+                mapOf(
+                    "libDir" to applicationInfo.nativeLibraryDir,
+                    "filesDir" to filesDir.absolutePath,
+                    "psiphonConfig" to runCatching {
+                        assets.open("psiphon_config.json").bufferedReader().use { it.readText() }
                     }.getOrNull(),
                 ),
             )

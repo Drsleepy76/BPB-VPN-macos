@@ -1,4 +1,4 @@
-// Command desktop is the core's executable front-end (scripts/build_core.py windows builds it as
+// Command bpb-core is the core's executable front-end (scripts/build_core.py windows builds it as
 // bpb-core.exe): the app starts it and talks to it over stdin and stdout, one JSON request or
 // response per line (package api). It stops Xray and exits when stdin closes.
 package main

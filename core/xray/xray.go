@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"bpb/core/networking"
@@ -210,6 +211,8 @@ type Controller struct {
 	instance         *core.Instance
 	stats            stats.Manager
 	probeOutboundTag string
+	up               atomic.Bool // an instance is up; read without c.mu
+	cancels          cancelSet   // work Stop ends: a start, probes
 }
 
 const probeOutboundTagConfigKey = "bpbProbeOutboundTag"
@@ -291,11 +294,9 @@ func (w stdoutWriter) Write(s string) error {
 
 func (stdoutWriter) Close() error { return nil }
 
-// IsRunning: an instance is up.
+// IsRunning: an instance is up. It does not wait for a start or stop in progress.
 func (c *Controller) IsRunning() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.instance != nil
+	return c.up.Load()
 }
 
 // Start starts an instance from the JSON config, with the TUN device tunFd (0: none, for proxy
@@ -314,8 +315,19 @@ func (c *Controller) StartWithEarlyVerification(config string, tunFd int32, url 
 }
 
 func (c *Controller) start(config string, tunFd int32, verifyURL string) error {
+	// Registered before waiting for the lock, so a Stop at any moment from here on ends this
+	// start instead of waiting for it.
+	ctx, cancel := context.WithCancel(context.Background())
+	remove := c.cancels.add(cancel)
+	defer func() {
+		remove()
+		cancel()
+	}()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if ctx.Err() != nil {
+		return ErrStartCancelled
+	}
 	if c.instance != nil {
 		return nil
 	}
@@ -346,16 +358,23 @@ func (c *Controller) start(config string, tunFd int32, verifyURL string) error {
 	if verifyURL == "" {
 		startErr = instance.Start()
 	} else {
-		startErr = startAndVerify(instance, probeOutboundTag, verifyURL)
+		startErr = startAndVerify(ctx, instance, probeOutboundTag, verifyURL)
+	}
+	if startErr == nil && ctx.Err() != nil {
+		startErr = ErrStartCancelled
 	}
 	if startErr != nil {
 		instance.Close()
+		if errors.Is(startErr, ErrStartCancelled) || ctx.Err() != nil {
+			return ErrStartCancelled
+		}
 		if verifyURL != "" {
 			return startErr
 		}
 		return fmt.Errorf("startup failed: %w", startErr)
 	}
 	c.instance = instance
+	c.up.Store(true)
 	c.probeOutboundTag = probeOutboundTag
 	c.stats, _ = instance.GetFeature(stats.ManagerType()).(stats.Manager)
 	started = true
@@ -364,6 +383,8 @@ func (c *Controller) start(config string, tunFd int32, verifyURL string) error {
 
 // Stop stops the running instance, if any.
 func (c *Controller) Stop() error {
+	// Ends a start or probes in progress first: they hold or wait for c.mu.
+	c.cancels.cancelAll()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.instance == nil {
@@ -371,6 +392,7 @@ func (c *Controller) Stop() error {
 	}
 	err := c.instance.Close()
 	c.instance, c.stats = nil, nil
+	c.up.Store(false)
 	c.probeOutboundTag = ""
 	releaseCore()
 	return err
@@ -403,6 +425,12 @@ func (c *Controller) OutboundTraffic() string {
 // MeasureDelay is the time in ms for a GET of url (a 204 / 200 page) through the running
 // instance, the faster of two tries on one connection, so the second skips the handshakes.
 func (c *Controller) MeasureDelay(url string) (int64, error) {
+	return c.MeasureDelayContext(context.Background(), url)
+}
+
+// MeasureDelayContext is MeasureDelay that also ends, with an error, when parent ends. Ending
+// the probe never stops the instance: only Stop does.
+func (c *Controller) MeasureDelayContext(parent context.Context, url string) (int64, error) {
 	c.mu.Lock()
 	instance := c.instance
 	outboundTag := c.probeOutboundTag
@@ -410,16 +438,16 @@ func (c *Controller) MeasureDelay(url string) (int64, error) {
 	if instance == nil {
 		return -1, errors.New("not running")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-	defer cancel()
+	ctx, release := c.probeContextFrom(parent)
+	defer release()
 	return measureDelay(ctx, instance, outboundTag, url)
 }
 
-func startAndVerify(instance *core.Instance, outboundTag, url string) error {
+func startAndVerify(ctx context.Context, instance *core.Instance, outboundTag, url string) error {
 	startResult := make(chan error, 1)
 	go func() { startResult <- instance.Start() }()
 
-	probeCtx, cancelProbe := context.WithCancel(context.Background())
+	probeCtx, cancelProbe := context.WithCancel(ctx)
 	defer cancelProbe()
 	probeResult := make(chan error, 1)
 	go func() {
@@ -453,16 +481,19 @@ func startAndVerify(instance *core.Instance, outboundTag, url string) error {
 		}
 	}
 
+	if ctx.Err() != nil {
+		return ErrStartCancelled
+	}
 	if probeErr != nil {
-		if _, err := measureDelayWithTimeout(instance, outboundTag, url); err != nil {
+		if _, err := measureDelayWithTimeout(ctx, instance, outboundTag, url); err != nil {
 			return fmt.Errorf("connection verification failed: %w", err)
 		}
 	}
 	return nil
 }
 
-func measureDelayWithTimeout(instance *core.Instance, outboundTag, url string) (int64, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+func measureDelayWithTimeout(parent context.Context, instance *core.Instance, outboundTag, url string) (int64, error) {
+	ctx, cancel := context.WithTimeout(parent, probeTimeout)
 	defer cancel()
 	return measureDelay(ctx, instance, outboundTag, url)
 }
@@ -522,8 +553,8 @@ func (c *Controller) GetMyIp(url string) (*MyIp, error) {
 	if instance == nil {
 		return nil, errors.New("not running")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
-	defer cancel()
+	ctx, release := c.probeContext()
+	defer release()
 
 	transport := &http.Transport{
 		TLSHandshakeTimeout: 6 * time.Second,

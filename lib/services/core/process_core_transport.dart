@@ -17,7 +17,7 @@ class _Pending {
   _Pending(this.method);
 }
 
-/// Desktop [CoreTransport] that spawns a `core/desktop` executable (e.g.
+/// Desktop [CoreTransport] that spawns a `core/cmd/bpb-core` executable (e.g.
 /// `bpb-core.exe` on Windows or `bpb-core` on Linux) and communicates over
 /// `stdin` / `stdout` using line-delimited JSON.
 ///

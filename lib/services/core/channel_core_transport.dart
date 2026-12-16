@@ -6,8 +6,9 @@ import 'core_transport.dart';
 /// Flutter [MethodChannel] (Android today, iOS in the future).
 ///
 /// The native side implements a single handler (`coreMethod`, defaulting to
-/// `'core.invoke'`) that passes the JSON request string to `mobile.Invoke` on
-/// a background thread and returns the JSON response string.
+/// `'core.invoke'`) that passes the JSON request string to the core's `Invoke`
+/// (gomobile's `api.Core`) on a background thread and returns the JSON response
+/// string.
 class ChannelCoreTransport implements CoreTransport {
   final MethodChannel _channel;
   final String channelMethod;

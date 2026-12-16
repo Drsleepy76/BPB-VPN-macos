@@ -55,12 +55,14 @@ def build_android(out_dir):
     run(["go", "install", "golang.org/x/mobile/cmd/gomobile", "golang.org/x/mobile/cmd/gobind"], CORE, env)
     run([gomobile, "init"], CORE, env)
     out_dir.mkdir(parents=True, exist_ok=True)
+    # The core's own package is bound directly: Java gets api.Core (made with Core()), whose
+    # invoke(String) is the whole interface. Its methods with Go-only types (Serve) are skipped.
     # -checklinkname=0: a dependency (wlynxg/anet) links into net internals, as in Psiphon's build.
     run(
         [
             gomobile, "bind", "-target=android", "-androidapi", "24", "-trimpath",
             "-ldflags", "-s -w -buildid= -checklinkname=0",
-            "-o", str(aar), "./mobile",
+            "-o", str(aar), "./api",
         ],
         CORE,
         env,
@@ -105,7 +107,7 @@ def build_windows(arch, out_dir):
     package.mkdir(parents=True, exist_ok=True)
     core = package / "bpb-core.exe"
     env = dict(os.environ, CGO_ENABLED="0", GOOS="windows", GOARCH=GO_ARCH[arch])
-    run(["go", "build", "-trimpath", "-ldflags", "-s -w -buildid=", "-o", str(core), "./desktop"], CORE, env)
+    run(["go", "build", "-trimpath", "-ldflags", "-s -w -buildid=", "-o", str(core), "./cmd/bpb-core"], CORE, env)
     return [core] + fetch_wintun(arch, package)
 
 

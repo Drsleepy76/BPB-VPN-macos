@@ -1,16 +1,18 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ffi' show Abi;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'mitm_ca.dart';
+import 'psiphon/psiphon_config.dart';
 import 'tor/tor_install.dart';
-import 'xray/builds/constants.dart' show localProxyPort;
+import 'xray/builds/constants.dart' show localProxyPort, torControlPort;
 import 'windows/core.dart';
-import 'windows/exit.dart';
 import 'windows/platform.dart';
 import 'windows/utility.dart';
+import 'core/controlled_launch.dart';
 
 enum VpnStatus { disconnected, connecting, connected, disconnecting }
 
@@ -108,6 +110,14 @@ class VpnChannel {
     bool verifyConnection = false,
     bool systemProxy = false,
   }) async {
+    final controlled = await _buildControlledLaunch(
+      exit: exit,
+      direct: exitDirect,
+      region: exitRegion,
+      torBridge: torBridge,
+      torCustomBridges: torCustomBridges,
+      psiphonExtra: psiphonConfig,
+    );
     if (_isWindows) {
       if (perAppMode != 'off' || browserDialer) {
         throw UnsupportedError(
@@ -119,16 +129,7 @@ class VpnChannel {
         proxyOnly: proxyOnly,
         verify: verifyConnection,
         sshConfig: sshConfig,
-        exit: exit == null
-            ? null
-            : WindowsExitOptions(
-                name: exit,
-                direct: exitDirect,
-                region: exitRegion,
-                torBridge: torBridge,
-                torCustomBridges: torCustomBridges,
-                psiphonConfig: psiphonConfig,
-              ),
+        controlled: controlled,
       );
       if (systemProxy) {
         try {
@@ -144,15 +145,6 @@ class VpnChannel {
       }
       return;
     }
-    // The torrc is built here for every platform; the service only writes it and runs Tor.
-    final torrc = exit == 'tor'
-        ? (await (await TorInstall.locate()).exitConfig(
-            region: exitRegion,
-            direct: exitDirect,
-            bridge: torBridge,
-            customBridges: torCustomBridges,
-          )).toTorrc()
-        : null;
     return _methods.invokeMethod('start', {
       'config': jsonEncode(config),
       'remark': remark,
@@ -161,21 +153,93 @@ class VpnChannel {
       'mtu': mtu,
       'appendHttpProxy': appendHttpProxy,
       'proxyOnly': proxyOnly,
-      // Starts that exit process ("psiphon" / "tor"); null for none.
-      'exit': exit,
-      // The Psiphon / Tor type: the exit connects by itself, not through Xray's psiphon-in / tor-in.
-      'exitDirect': exitDirect,
-      // The exit's region; "" for the fastest.
-      'exitRegion': exitRegion,
-      // Tor type: the finished torrc (see TorConfig).
-      'torrc': torrc,
-      // Psiphon config fields for the mode, added to the app's psiphon_config.json (see PsiphonExit.kt).
-      'psiphonConfig': psiphonConfig == null ? null : jsonEncode(psiphonConfig),
+      // The service keeps it as text, to restart without the app (see ConfigStore).
+      'controlled': controlled == null ? null : jsonEncode(controlled.toJson()),
       'sshConfig': sshConfig,
-      // Worker's Browser Dialer: Xray's WebSockets are opened by a WebView (see BrowserDialer.kt).
+      // Worker's Browser Dialer: Xray's WebSockets are opened by a WebView (see BrowserDialer).
       'browserDialer': browserDialer,
       'verifyConnection': verifyConnection,
     });
+  }
+
+  static Future<ControlledLaunch?> _buildControlledLaunch({
+    required String? exit,
+    required bool direct,
+    required String region,
+    required String? torBridge,
+    required List<String> torCustomBridges,
+    required Map<String, dynamic>? psiphonExtra,
+  }) async {
+    if (exit == null) return null;
+    if (exit == 'tor') {
+      final install = await TorInstall.locate();
+      final dataDir = '${install.dataRoot}${Platform.pathSeparator}tor';
+      final torConfig = await install.torConfig(
+        region: region,
+        direct: direct,
+        bridge: torBridge,
+        customBridges: torCustomBridges,
+      );
+      return TorLaunch(
+        binary: install.executable,
+        dataDir: dataDir,
+        direct: direct,
+        torrc: torConfig.toTorrc(),
+        controlPort: torControlPort,
+        // Tor writes its cookie into its own DataDirectory.
+        cookiePath: '${torConfig.dataDirectory}${Platform.pathSeparator}control_auth_cookie',
+        workingDir: direct && torConfig.bridges.isNotEmpty ? install.workingDirectory : null,
+      );
+    }
+    if (exit == 'psiphon') {
+      if (_isWindows) {
+        final assets = File(Platform.resolvedExecutable).parent.path;
+        final root = Platform.environment['LOCALAPPDATA'];
+        if (root == null || root.isEmpty) {
+          throw StateError('LOCALAPPDATA is required for Psiphon data.');
+        }
+        final dataDir = '$root${Platform.pathSeparator}BPB VPN${Platform.pathSeparator}psiphon';
+        final base = jsonDecode(
+          await File('$assets${Platform.pathSeparator}psiphon_config.json').readAsString(),
+        );
+        return PsiphonLaunch(
+          binary: '$assets${Platform.pathSeparator}bpb-psiphon.exe',
+          dataDir: dataDir,
+          direct: direct,
+          config: buildPsiphonConfig(
+            base: Map<String, dynamic>.from(base as Map),
+            dataDir: dataDir,
+            region: region,
+            direct: direct,
+            clientPlatform: 'Windows_BPB',
+            extra: psiphonExtra,
+          ),
+        );
+      }
+      final env = await _methods.invokeMapMethod<String, String?>('psiphonEnvironment');
+      final libDir = env?['libDir'];
+      final filesDir = env?['filesDir'];
+      final baseText = env?['psiphonConfig'];
+      if (libDir == null || filesDir == null || baseText == null) {
+        throw StateError('Psiphon is not available.');
+      }
+      final dataDir = '$filesDir${Platform.pathSeparator}psiphon';
+      final base = jsonDecode(baseText);
+      return PsiphonLaunch(
+        binary: '$libDir${Platform.pathSeparator}libpsiphon.so',
+        dataDir: dataDir,
+        direct: direct,
+        config: buildPsiphonConfig(
+          base: Map<String, dynamic>.from(base as Map),
+          dataDir: dataDir,
+          region: region,
+          direct: direct,
+          clientPlatform: 'Android_BPB',
+          extra: psiphonExtra,
+        ),
+      );
+    }
+    throw StateError('Unknown controlled core: $exit');
   }
 
   /// Tests a DNS server through the Go networking module. Latency is the DNS lookup time;

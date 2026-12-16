@@ -84,18 +84,14 @@ class TorInstall {
     throw UnsupportedError('Tor is not available on this platform.');
   }
 
-  /// The exit's torrc, the same on every platform: [direct] connects by itself, with the
-  /// chosen bridges ("direct", a built-in transport, or "custom"); otherwise Tor reaches
-  /// relays through Xray's tor-in inbound.
-  Future<TorConfig> exitConfig({
+  /// The Tor config for a connection, generated in Dart. The core writes/runs it.
+  Future<TorConfig> torConfig({
     required String region,
     required bool direct,
     required String? bridge,
     required List<String> customBridges,
-    int? ownerPid,
   }) async => TorConfig(
     dataDirectory: _join(_join(dataRoot, 'tor'), 'data'),
-    ownerPid: ownerPid,
     socksPort: exitPort,
     dnsPort: exitDnsPort,
     controlPort: torControlPort,

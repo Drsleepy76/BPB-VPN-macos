@@ -1,4 +1,5 @@
 import 'package:bpb/services/tor/tor_config.dart';
+import 'package:bpb/services/xray/builds/constants.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -25,13 +26,12 @@ void main() {
   test('the wizard torrc has an HTTP proxy and no SOCKS port', () {
     final torrc = const TorConfig(
       dataDirectory: '/data/tor',
-      ownerPid: 7,
       httpTunnelPort: torHttpPort,
       controlPort: torControlPort,
     ).toTorrc();
     expect(torrc, contains('SocksPort 0'));
     expect(torrc, contains('HTTPTunnelPort 127.0.0.1:10832'));
-    expect(torrc, contains('__OwningControllerProcess 7'));
+    expect(torrc, isNot(contains('__OwningControllerProcess')));
   });
 
   test('rewrites snowflake bridges for AMP and rejects bad custom ones', () async {

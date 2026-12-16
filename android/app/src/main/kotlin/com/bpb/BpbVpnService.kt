@@ -22,6 +22,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import org.json.JSONArray
 import org.json.JSONObject
 
 class BpbVpnService : VpnService() {
@@ -33,6 +34,7 @@ class BpbVpnService : VpnService() {
         private const val ACTION_REFRESH_NOTIFICATION = "com.bpb.REFRESH_NOTIFICATION"
         private const val CHANNEL_ID = "bpb"
         private const val NOTIFICATION_ID = 1
+        private const val EVENTS_JOIN_TIMEOUT_MS = 5000L
 
         private const val TUN_IPV4 = "10.0.0.1"
         private const val TUN_IPV6 = "fc00::1"
@@ -69,9 +71,6 @@ class BpbVpnService : VpnService() {
     private var tick: ScheduledFuture<*>? = null
     private var remark = ""
 
-    private val verifier = Executors.newSingleThreadScheduledExecutor()
-    private val verification = VerificationState()
-    private var verificationTimer: ScheduledFuture<*>? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var physicalNetworkCallback: ConnectivityManager.NetworkCallback? = null
     private var defaultNetwork: Network? = null
@@ -99,11 +98,22 @@ class BpbVpnService : VpnService() {
     @Volatile
     private var stopRequested = false
 
+    /** Bumped for every connection, so the events of an old one are never applied to a new one. */
+    @Volatile
+    private var connectionGeneration = 0L
+
+    /** The thread polling vpn.poll; only one runs at a time (Go keeps a single event queue). */
+    @Volatile
+    private var eventsThread: Thread? = null
+
+    private var vpnConnectedHandled = false
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             stopRequested = true
-            // Don't wait behind a start that is waiting for the exit (Psiphon / Tor).
-            ExitProcess.stop()
+            if (CoreManager.state != CoreManager.State.DISCONNECTED) {
+                CoreManager.setState(CoreManager.State.DISCONNECTING)
+            }
             worker.execute { stopVpn() }
             return START_NOT_STICKY
         }
@@ -133,7 +143,6 @@ class BpbVpnService : VpnService() {
         }
         worker.shutdown()
         ticker.shutdownNow()
-        verifier.shutdownNow()
         super.onDestroy()
     }
 
@@ -143,7 +152,8 @@ class BpbVpnService : VpnService() {
             stopSelfCompat()
             return
         }
-        val config = ConfigStore.loadConfig(this)?.let { CoreLog.attach(this, it) }
+        vpnConnectedHandled = false
+        val config = ConfigStore.loadConfig(this)
         if (config == null) {
             fail("No configuration found. Open the app and connect once.")
             return
@@ -151,25 +161,14 @@ class BpbVpnService : VpnService() {
         val options = ConfigStore.loadOptions(this)
         try {
             CoreManager.initEnv(this)
-            // Restarting with a new config: tear down the previous session first.
+            // Restarting with a new config: tear down the previous session first. The generation
+            // goes up first, so the events Go queues for the old connection are ignored.
+            connectionGeneration++
             shutdownCore()
-            CoreLog.clear(this)
-            // Before the exit, which may connect through it.
             if (options.browserDialer) BrowserDialer.start(this)
-            // The SSH exit is a service of its own, up before Xray, whose config points at it.
-            options.sshConfig?.takeIf { it.isNotEmpty() }?.let { settings ->
-                try {
-                    CoreManager.invoke("ssh.start", JSONObject(settings))
-                } catch (e: IllegalStateException) {
-                    throw IllegalStateException("SSH Failed: ${e.message}", e)
-                }
-            }
 
             if (options.proxyOnly) {
-                // Proxy mode: no TUN device; fd 0 tells the library not to use one.
-                CoreManager.startXray(config, 0)
-                startExit(options)
-                onCoreStarted(options)
+                startCore(config, 0, options)
                 return
             }
 
@@ -197,9 +196,7 @@ class BpbVpnService : VpnService() {
                 ?: throw IllegalStateException("VPN permission was not granted")
             tun = fd
 
-            CoreManager.startXray(config, fd.fd)
-            startExit(options)
-            onCoreStarted(options)
+            startCore(config, fd.fd, options)
         } catch (e: Exception) {
             if (stopRequested) {
                 shutdownCore() // stopVpn, queued next, finishes the stop
@@ -210,37 +207,109 @@ class BpbVpnService : VpnService() {
         }
     }
 
-    /**
-     * Psiphon / Tor: started once Xray is up, since as an exit it reaches its servers through
-     * Xray's psiphon-in / tor-in inbound (the Psiphon / Tor types connect directly). Blocks
-     * until it's ready (the state stays Connecting).
-     */
-    private fun startExit(options: ConfigStore.Options) {
-        val exit = options.exit ?: return
-        ExitProcess.onExit = { message ->
-            Log.w(TAG, "Exit ($exit) stopped: $message")
-            worker.execute { if (CoreManager.state != CoreManager.State.DISCONNECTED) fail(message) }
+    private fun startCore(config: String, tunFd: Int, options: ConfigStore.Options) {
+        val params = JSONObject()
+            .put("config", JSONObject(config))
+            .put("tunFd", tunFd)
+            .put("verify", options.verifyConnection)
+
+        options.sshConfig?.takeIf { it.isNotEmpty() }?.let { params.put("ssh", JSONObject(it)) }
+
+        options.controlled?.let { controlled ->
+            val launch = JSONObject(controlled)
+            val name = launch.optString("name")
+            val key = when (name) {
+                "psiphon", "tor" -> name
+                else -> throw IllegalStateException("Unknown controlled core: $name")
+            }
+            launch.remove("name")
+            params.put(key, launch)
         }
-        when (exit) {
-            "psiphon" -> PsiphonExit.start(this, options.exitRegion, options.exitDirect, options.psiphonConfig)
-            "tor" -> TorExit.start(this, options.torrc ?: throw IllegalStateException("No torrc"))
-            // SSH is started before Xray (see startVpn).
-            "ssh" -> Unit
-            else -> throw IllegalStateException("Unknown exit: $exit")
-        }
+
+        CoreManager.invoke("vpn.start", params)
+        // The events thread goes first: if watching the network fails, shutdownCore still finds
+        // it and waits for it, so no event of this connection is left for the next one.
+        startVpnEvents(options)
+        if (options.verifyConnection) watchNetwork(options)
     }
 
+    /** Runs for the first `connected` event of a connection. */
     private fun onCoreStarted(options: ConfigStore.Options) {
         if (stopRequested) return
         remark = options.remark
         startTicker()
-        if (options.verifyConnection) {
-            verification.start()
-            watchNetwork()
-            checkConnection()
-        } else {
-            CoreManager.setState(CoreManager.State.CONNECTED)
-            notify(buildNotification(remark, connected = true))
+    }
+
+    /** Tells Go the network under the connection changed; Go checks the connection again. */
+    private fun notifyNetworkChanged() {
+        if (stopRequested) return
+        try {
+            CoreManager.invoke("vpn.networkChanged")
+        } catch (e: Exception) {
+            Log.w(TAG, "Telling the core about a network change failed", e)
+        }
+    }
+
+    /** Polls the whole-VPN event stream, started by startCore after vpn.start. */
+    private fun startVpnEvents(options: ConfigStore.Options) {
+        val generation = connectionGeneration
+        val thread = Thread({
+            while (true) {
+                val events = try {
+                    CoreManager.invoke("vpn.poll", JSONObject().put("timeoutMs", 1000))
+                        .optJSONArray("events") ?: JSONArray()
+                } catch (e: Exception) {
+                    break
+                }
+                var disconnected = false
+                for (i in 0 until events.length()) {
+                    val event = events.optJSONObject(i) ?: continue
+                    dispatchToWorker { applyVpnEvent(options, event, generation) }
+                    if (event.optString("state") == "disconnected") {
+                        disconnected = true
+                        break
+                    }
+                }
+                if (disconnected) break
+            }
+        }, "vpn-events")
+        eventsThread = thread
+        thread.start()
+    }
+
+    private fun applyVpnEvent(options: ConfigStore.Options, event: JSONObject, generation: Long) {
+        // Events queued before the current connection started (its predecessor's teardown).
+        if (generation != connectionGeneration) return
+        val detail = event.optString("detail").takeIf {
+            event.has("detail") && !event.isNull("detail") && it.isNotEmpty()
+        }
+        when (event.optString("state")) {
+            "connecting" -> {
+                // After a stop the UI already shows DISCONNECTING; a late check event must not undo it.
+                if (stopRequested) return
+                CoreManager.setState(CoreManager.State.CONNECTING)
+                CoreManager.setDetail(detail)
+                notify(buildNotification(options.remark, connected = false))
+            }
+            "connected" -> {
+                if (stopRequested) return
+                if (!vpnConnectedHandled) {
+                    vpnConnectedHandled = true
+                    onCoreStarted(options)
+                }
+                CoreManager.setState(CoreManager.State.CONNECTED)
+                CoreManager.setDetail(detail)
+                notify(buildNotification(options.remark, connected = true))
+            }
+            "disconnecting" -> Unit
+            "disconnected" -> {
+                if (!stopRequested) {
+                    val error = event.optString("error").takeIf {
+                        event.has("error") && !event.isNull("error")
+                    } ?: "Connection ended"
+                    fail(error)
+                }
+            }
         }
     }
 
@@ -252,7 +321,7 @@ class BpbVpnService : VpnService() {
         }
     }
 
-    private fun watchNetwork() {
+    private fun watchNetwork(options: ConfigStore.Options) {
         val manager = getSystemService(ConnectivityManager::class.java)
         val physicalNetworks = PhysicalNetworks(
             manager.allNetworks.mapNotNull { network ->
@@ -269,7 +338,7 @@ class BpbVpnService : VpnService() {
             override fun onAvailable(network: Network) {
                 dispatchToWorker {
                     if (physicalNetworkCallback !== this) return@dispatchToWorker
-                    if (physicalNetworks.available(network) && verification.enabled) checkConnection(delayMs = 500)
+                    if (physicalNetworks.available(network) && options.verifyConnection) notifyNetworkChanged()
                 }
             }
 
@@ -277,14 +346,14 @@ class BpbVpnService : VpnService() {
                 val snapshot = NetworkLinkSnapshot(properties)
                 dispatchToWorker {
                     if (physicalNetworkCallback !== this) return@dispatchToWorker
-                    if (physicalNetworks.linkChanged(network, snapshot) && verification.enabled) checkConnection(delayMs = 500)
+                    if (physicalNetworks.linkChanged(network, snapshot) && options.verifyConnection) notifyNetworkChanged()
                 }
             }
 
             override fun onLost(network: Network) {
                 dispatchToWorker {
                     if (physicalNetworkCallback !== this) return@dispatchToWorker
-                    if (physicalNetworks.lost(network) && verification.enabled) checkConnection(delayMs = 500)
+                    if (physicalNetworks.lost(network) && options.verifyConnection) notifyNetworkChanged()
                 }
             }
         }
@@ -311,7 +380,7 @@ class BpbVpnService : VpnService() {
                     if (networkCallback !== this || defaultNetwork == network) return@dispatchToWorker
                     defaultNetwork = network
                     defaultLinkProperties = null
-                    if (verification.enabled) checkConnection(delayMs = 500)
+                    if (options.verifyConnection) notifyNetworkChanged()
                 }
             }
 
@@ -321,8 +390,8 @@ class BpbVpnService : VpnService() {
                     val previous = defaultLinkProperties
                     val current = NetworkLinkSnapshot(properties)
                     defaultLinkProperties = current
-                    if (previous != null && previous != current && verification.enabled) {
-                        checkConnection(delayMs = 500)
+                    if (previous != null && previous != current && options.verifyConnection) {
+                        notifyNetworkChanged()
                     }
                 }
             }
@@ -332,7 +401,7 @@ class BpbVpnService : VpnService() {
                     if (networkCallback !== this || defaultNetwork != network) return@dispatchToWorker
                     defaultNetwork = null
                     defaultLinkProperties = null
-                    if (verification.enabled) checkConnection(delayMs = 500)
+                    if (options.verifyConnection) notifyNetworkChanged()
                 }
             }
         }
@@ -345,72 +414,8 @@ class BpbVpnService : VpnService() {
         }
     }
 
-    private fun checkConnection(delayMs: Long = 0) {
-        if (!verification.enabled || stopRequested) return
-        verification.request()
-        verificationTimer?.cancel(false)
-        verificationTimer = null
-        CoreManager.setState(CoreManager.State.CONNECTING)
-        CoreManager.setDetail("Checking connection…")
-        notify(buildNotification(remark, connected = false))
-        if (!verification.inFlight) scheduleVerification(delayMs)
-    }
-
-    private fun scheduleVerification(delayMs: Long) {
-        val generation = verification.generation
-        try {
-            verificationTimer = verifier.schedule({
-                dispatchToWorker {
-                    if (stopRequested || !verification.begin(generation)) return@dispatchToWorker
-                    verificationTimer = null
-                    try {
-                        verifier.execute {
-                            var failure: Exception? = null
-                            try {
-                                val probe = JSONObject().put("url", CoreManager.DEFAULT_TEST_URL)
-                                if (CoreManager.invoke("xray.delay", probe).getLong("delay") < 0) {
-                                    throw IllegalStateException("Internet check returned no delay")
-                                }
-                            } catch (e: Exception) {
-                                failure = e
-                            }
-                            dispatchToWorker { finishVerification(generation, failure) }
-                        }
-                    } catch (e: RejectedExecutionException) {
-                        verification.finish(generation, false)
-                        if (!stopRequested) fail("Could not run the internet check: ${e.message}")
-                    }
-                }
-            }, delayMs, TimeUnit.MILLISECONDS)
-        } catch (e: RejectedExecutionException) {
-            if (!stopRequested) fail("Could not schedule the internet check: ${e.message}")
-        }
-    }
-
-    private fun finishVerification(generation: Long, failure: Exception?) {
-        val result = verification.finish(generation, failure == null)
-        if (stopRequested) return
-        when (result) {
-            VerificationState.Result.Ignored -> Unit
-            VerificationState.Result.Connected -> {
-                CoreManager.setState(CoreManager.State.CONNECTED)
-                notify(buildNotification(remark, connected = true))
-            }
-            is VerificationState.Result.Retry -> {
-                if (!result.stale) {
-                    Log.w(TAG, "Connection failed; retrying", failure)
-                    CoreManager.setDetail("Failed · Retrying…")
-                    notify(buildNotification(remark, connected = false))
-                }
-                scheduleVerification(result.delayMs)
-            }
-        }
-    }
-
-    private fun stopVerification() {
-        verification.stop()
-        verificationTimer?.cancel(false)
-        verificationTimer = null
+    /** Unregisters the network callbacks (the connection check itself is Go's). */
+    private fun stopNetworkWatch() {
         networkCallback?.let {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it)
         }
@@ -473,22 +478,31 @@ class BpbVpnService : VpnService() {
     }
 
     private fun shutdownCore() {
-        stopVerification()
+        stopNetworkWatch()
         tick?.cancel(false)
         tick = null
         TrafficMeter.reset()
-        ExitProcess.stop()
+        try {
+            CoreManager.invoke("vpn.stop")
+        } catch (e: Exception) {
+            Log.w(TAG, "Stopping VPN core failed", e)
+        }
+        // Go queues the old connection's events before vpn.stop returns. The thread polling them
+        // must be gone before a new connection starts, or the two would take each other's events.
+        val events = eventsThread
+        if (events != null && events !== Thread.currentThread()) {
+            try {
+                events.join(EVENTS_JOIN_TIMEOUT_MS)
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+            if (events.isAlive) {
+                Log.w(TAG, "The previous connection's event thread did not end")
+            } else if (eventsThread === events) {
+                eventsThread = null
+            }
+        }
         BrowserDialer.stop()
-        try {
-            CoreManager.invoke("xray.stop") // a no-op when it isn't running
-        } catch (e: Exception) {
-            Log.w(TAG, "stopLoop failed", e)
-        }
-        try {
-            CoreManager.invoke("ssh.stop") // after Xray, whose outbound may go through it
-        } catch (e: Exception) {
-            Log.w(TAG, "Stopping SSH failed", e)
-        }
         try {
             tun?.close()
         } catch (e: Exception) {

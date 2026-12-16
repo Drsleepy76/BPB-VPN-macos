@@ -14,7 +14,8 @@ const maxRequestBytes = 4 << 20
 // Serve answers the requests on input, one JSON request per line, with one JSON response per
 // line on output, until input ends. Requests run concurrently (a slow one does not hold up the
 // others) and are answered as they finish: a client sends a request that depends on an
-// earlier one only after that one's response. When input ends Serve stops Xray, SSH and the scan.
+// earlier one only after that one's response. When input ends Serve stops controlled cores, Xray,
+// SSH and the scan.
 func (c *Core) Serve(input io.Reader, output io.Writer) error {
 	var (
 		pending  sync.WaitGroup
@@ -39,9 +40,12 @@ func (c *Core) Serve(input io.Reader, output io.Writer) error {
 	}
 	readErr := scanner.Err()
 
-	// Ends a pending events.poll, so waiting for the requests in flight is short; Xray is stopped
-	// after them, so a start that was still running cannot outlive Serve.
+	// Ends pending polls, so waiting for the requests in flight is short; controlled cores and
+	// Xray are stopped after them, so a start that was still running cannot outlive Serve.
 	c.scan.CloseScan()
+	c.psiphon.Cancel()
+	c.tor.Cancel()
+	c.endPolls()
 	pending.Wait()
 	closeErr := c.Close()
 

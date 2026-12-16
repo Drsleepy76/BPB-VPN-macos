@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,7 +11,9 @@ import '../services/cloudflare_api.dart';
 import '../services/cloudflare_client.dart';
 import '../services/net_errors.dart';
 import '../services/tor/tor_config.dart';
-import '../services/tor/tor_controller.dart';
+import '../services/core/core.dart';
+import '../services/tor/tor_install.dart';
+import '../services/xray/builds/constants.dart' show torControlPort;
 import '../services/vpn_channel.dart';
 import '../state/app_state.dart';
 import 'cf_accounts_page.dart';
@@ -514,7 +517,6 @@ class _InstallStepState extends State<_InstallStep> {
   bool _started = false;
   bool _busy = false;
   List<String>? _bridges;
-  TorController? _tor;
 
   /// Tor's bootstrap progress while "Retry with Tor" connects.
   int? _torProgress;
@@ -607,22 +609,65 @@ class _InstallStepState extends State<_InstallStep> {
       _torProgress = 0;
       _torError = null;
     });
+    CoreTransport? transport;
+    CoreClient? client;
+    int? session;
     try {
-      final tor = _tor = await TorController.startSetup(_bridges!);
+      final install = await TorInstall.locate();
+      final dataRoot = '${install.dataRoot}${Platform.pathSeparator}tor-setup';
+      final dataDir = '$dataRoot${Platform.pathSeparator}data';
+      final config = TorConfig(
+        dataDirectory: dataDir,
+        httpTunnelPort: torHttpPort,
+        controlPort: torControlPort,
+        bridges: _bridges!,
+        lyrebird: install.lyrebird,
+      );
+      transport = createPlatformCoreTransport();
+      client = CoreClient(transport);
+      if (transport is ProcessCoreTransport) {
+        await transport.ensureStarted();
+      }
+      final started = await client.startTor(
+        binary: install.executable,
+        dataDir: dataDir,
+        torrc: config.toTorrc(),
+        controlPort: torControlPort,
+        cookiePath: '$dataDir${Platform.pathSeparator}control_auth_cookie',
+        workingDir: install.workingDirectory,
+      );
+      session = started.session;
       var last = -1;
       var since = DateTime.now();
       while (true) {
-        await Future<void>.delayed(const Duration(seconds: 1));
+        final polled = await client.pollTor(session: session, timeoutMs: 1000);
         if (!mounted) return;
-        if (!tor.running) throw StateError(tor.error ?? 'Tor stopped');
-        if (tor.progress != last) {
-          last = tor.progress;
-          since = DateTime.now();
+        final events = (polled['events'] as List?) ?? const [];
+        for (final raw in events) {
+          final e = raw is Map ? raw : const {};
+          final type = e['type'];
+          if (type == 'detail') {
+            final detail = '${e['detail'] ?? ''}';
+            final m = RegExp(r'(\d+)%').firstMatch(detail);
+            if (m != null) {
+              last = int.parse(m.group(1)!);
+              since = DateTime.now();
+            }
+            setState(() => _torProgress = last < 0 ? 0 : last);
+          } else if (type == 'ready') {
+            last = 100;
+            setState(() => _torProgress = 100);
+          } else if (type == 'error' || type == 'exited') {
+            final msg = e['message'];
+            throw StateError((msg is String && msg.isNotEmpty) ? msg : 'Tor stopped');
+          }
         }
-        setState(() => _torProgress = tor.progress);
-        if (tor.progress >= 100) break;
+        if (last >= 100) break;
         if (DateTime.now().difference(since) > const Duration(minutes: 2)) {
           throw StateError("Tor couldn't connect with the built-in bridges");
+        }
+        if (polled['ended'] == true) {
+          throw StateError('Tor stopped');
         }
       }
       setState(() => _torProgress = null);
@@ -636,7 +681,14 @@ class _InstallStepState extends State<_InstallStep> {
         });
       }
     } finally {
-      await _tor?.stop().catchError((_) {});
+      try {
+        if (client != null && session != null) {
+          await client.stopTor();
+        }
+      } catch (_) {}
+      try {
+        await transport?.close();
+      } catch (_) {}
     }
 
   }
@@ -663,7 +715,6 @@ class _InstallStepState extends State<_InstallStep> {
 
   @override
   void dispose() {
-    _tor?.stop().catchError((_) {});
     super.dispose();
   }
 

@@ -9,24 +9,50 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"bpb/core/connection"
+	"bpb/core/logs"
+	"bpb/core/session"
 	sshproxy "bpb/core/ssh"
 	"bpb/core/xray"
 )
 
-// Core is one BPB core: at most one Xray instance, one SSH service and one scan. It is safe for
-// concurrent use.
+// Core is one BPB core: at most one connection (SSH, Xray and an exit), or a scan, or the
+// services on their own (Xray, SSH, Psiphon, Tor). It is safe for concurrent use.
 type Core struct {
 	controller  *xray.Controller
 	scan        *xray.ScannerBridge
+	psiphon     *session.Slot
+	tor         *session.Slot
+	vpn         *connection.Manager
 	initialized atomic.Bool
+
+	// closed ends the polls that wait for events when the core closes.
+	closed    chan struct{}
+	closeOnce sync.Once
 
 	sshMu     sync.Mutex
 	sshServer *sshproxy.Server
+
+	logsMu sync.Mutex
+	logs   *logs.Store
 }
 
 // New returns a core that does nothing until it gets requests.
 func New() *Core {
-	return &Core{controller: xray.NewController(), scan: xray.NewScannerBridge()}
+	return &Core{
+		controller: xray.NewController(),
+		scan:       xray.NewScannerBridge(),
+		psiphon:    session.NewSlot(),
+		tor:        session.NewSlot(),
+		vpn:        connection.New(),
+		closed:     make(chan struct{}),
+	}
+}
+
+// NewCore is New under the name gomobile turns into a constructor: scripts/build_core.py binds
+// this package for Android, where the app makes its core with Core().
+func NewCore() *Core {
+	return New()
 }
 
 // Invoke runs one request (see the package comment) and returns its response.
@@ -34,15 +60,26 @@ func (c *Core) Invoke(request string) string {
 	return encode(c.handle([]byte(request)))
 }
 
-// Close stops Xray, the SSH service and the scan, if running.
+// Close stops the connection, controlled cores, Xray, the SSH service and the scan, if running.
 func (c *Core) Close() error {
 	c.scan.CloseScan()
+	c.endPolls()
+	c.vpn.Stop() // tears the connection down in order; what follows is for the services run alone
+	psiphonErr := c.psiphon.Stop()
+	torErr := c.tor.Stop()
 	err := c.controller.Stop()
 	c.stopSSH() // after Xray, whose outbound may go through it
-	if err != nil {
-		return fmt.Errorf("stop Xray: %w", err)
+	var errs []error
+	if psiphonErr != nil {
+		errs = append(errs, fmt.Errorf("stop psiphon: %w", psiphonErr))
 	}
-	return nil
+	if torErr != nil {
+		errs = append(errs, fmt.Errorf("stop tor: %w", torErr))
+	}
+	if err != nil {
+		errs = append(errs, fmt.Errorf("stop Xray: %w", err))
+	}
+	return errors.Join(errs...)
 }
 
 type request struct {
@@ -94,6 +131,21 @@ var methods = map[string]handler{
 	"ssh.stop":    method(sshStop),
 	"ssh.state":   method(sshState),
 	"ssh.hostKey": method(sshHostKey),
+
+	"psiphon.start": method(psiphonStart),
+	"psiphon.stop":  method(psiphonStop),
+	"psiphon.state": method(psiphonState),
+	"psiphon.poll":  method(psiphonPoll),
+	"tor.start":     method(torStart),
+	"tor.stop":      method(torStop),
+	"tor.state":     method(torState),
+	"tor.poll":      method(torPoll),
+
+	"vpn.start":          method(vpnStart),
+	"vpn.stop":           method(vpnStop),
+	"vpn.state":          method(vpnState),
+	"vpn.poll":           method(vpnPoll),
+	"vpn.networkChanged": method(vpnNetworkChanged),
 
 	"geo.cidrs":   method(geoCIDRs),
 	"dns.check":   method(dnsCheck),
