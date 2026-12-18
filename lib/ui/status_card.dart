@@ -20,6 +20,30 @@ const _pad = 24.0;
 const _rowHeight = 124.0;
 const _button = 116.0;
 
+/// Offers to relaunch the app elevated after VPN mode failed for lack of administrator rights.
+Future<void> _askAdmin(BuildContext context, AppState state) async {
+  final yes = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Administrator rights needed'),
+      content: const Text(
+        'VPN mode needs administrator rights. Restart BPB as administrator?',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Restart as admin'),
+        ),
+      ],
+    ),
+  );
+  if (yes == true) await state.restartAsAdmin();
+}
+
 /// Home status card: state, power button, duration, ping and exit IPs (the connection's
 /// settings are on the ConnectionCard above it).
 class StatusCard extends StatefulWidget {
@@ -512,7 +536,10 @@ class _PowerButtonState extends State<_PowerButton> {
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   // Always tappable: while connecting (Psiphon may search for a long time) it cancels.
-                  onTap: state.toggle,
+                  onTap: () async {
+                    await state.toggle();
+                    if (context.mounted && state.needsAdmin) _askAdmin(context, state);
+                  },
                   onHighlightChanged: (v) => setState(() => _pressed = v),
                   child: Center(
                     child: AnimatedRotation(

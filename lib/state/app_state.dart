@@ -24,6 +24,8 @@ import '../services/tor_bridges.dart';
 import '../services/updates.dart';
 import '../services/vpn_channel.dart';
 import '../services/warp.dart';
+import '../services/windows/platform.dart';
+import '../services/windows/tray.dart';
 import '../services/xray/models.dart';
 import '../services/xray/xray_config_builder.dart';
 
@@ -642,6 +644,18 @@ class AppState extends ChangeNotifier {
     if (isBusy) return;
     final attempt = ++_attempt;
     error = null;
+    needsAdmin = false;
+    // Windows VPN mode needs administrator rights: ask before showing any progress.
+    if (Platform.isWindows &&
+        !proxyMode &&
+        !await WindowsPlatform.isAdministrator()) {
+      if (attempt != _attempt) return;
+      error = AdminRequired().message;
+      needsAdmin = true;
+      notifyListeners();
+      return;
+    }
+    if (attempt != _attempt) return;
     status = VpnStatus.connecting;
     notifyListeners();
     try {
@@ -690,8 +704,24 @@ class AppState extends ChangeNotifier {
     } catch (e) {
       status = VpnStatus.disconnected;
       error = e is StateError ? e.message : '$e';
+      needsAdmin = e is AdminRequired;
       notifyListeners();
     }
+  }
+
+  /// True when the last connect failed only because Windows VPN mode needs administrator rights.
+  bool needsAdmin = false;
+
+  /// Relaunches the app elevated and quits this copy. False when the user declined the UAC prompt.
+  Future<bool> restartAsAdmin() async {
+    if (!await WindowsPlatform.startElevated()) return false;
+    try {
+      await disconnect();
+    } catch (_) {
+      // Quit anyway.
+    }
+    await WindowsTray.quit();
+    exit(0);
   }
 
   Future<void> disconnect() async {

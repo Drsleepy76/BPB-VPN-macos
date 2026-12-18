@@ -18,6 +18,15 @@ import 'core/controlled_launch.dart';
 
 enum VpnStatus { disconnected, connecting, connected, disconnecting }
 
+/// Windows VPN mode was started without administrator rights; the UI offers to restart elevated.
+class AdminRequired extends StateError {
+  AdminRequired()
+    : super(
+        'VPN mode needs administrator rights. Restart BPB as administrator, '
+        'or use a proxy mode.',
+      );
+}
+
 class VpnStateEvent {
   final VpnStatus status;
   final String? error;
@@ -81,10 +90,7 @@ class VpnChannel {
   static Future<bool> prepare({bool vpn = true}) async {
     if (_isWindows) {
       if (vpn && !await WindowsPlatform.isAdministrator()) {
-        throw StateError(
-          'VPN mode needs administrator rights. Close BPB, restart it with '
-          'Run as administrator, then connect again. Proxy modes do not need this.',
-        );
+        throw AdminRequired();
       }
       return true;
     }

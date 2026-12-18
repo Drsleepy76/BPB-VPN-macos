@@ -136,6 +136,22 @@ class WindowsPlatform {
     return result.toLowerCase() == 'true';
   }
 
+  /// Starts a new copy of this app elevated (UAC prompt). False when the user declined the prompt
+  /// or it failed; the caller quits this copy only on true.
+  static Future<bool> startElevated() async {
+    final exe = Platform.resolvedExecutable.replaceAll("'", "''");
+    final dir = directory.replaceAll("'", "''");
+    final result = await Process.run('powershell.exe', [
+      '-NoProfile',
+      '-NonInteractive',
+      '-WindowStyle',
+      'Hidden',
+      '-Command',
+      "Start-Process -FilePath '$exe' -WorkingDirectory '$dir' -Verb RunAs",
+    ]);
+    return result.exitCode == 0;
+  }
+
   /// Downloads the official portable release and hands replacement to a detached updater.
   /// The helper waits for this process to exit before touching the running application files.
   static Future<void> installPortableUpdate(String url) async {
