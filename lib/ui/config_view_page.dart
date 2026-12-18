@@ -24,11 +24,8 @@ class _ConfigViewPageState extends State<ConfigViewPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final state = AppScope.of(context);
-    final proxyOnly = state.proxyMode;
     _config ??= state.buildConfig().then(
-      (build) => const JsonEncoder.withIndent('  ').convert(
-        VpnChannel.configForDisplay(build.config, proxyOnly: proxyOnly),
-      ),
+      (build) => const JsonEncoder.withIndent('  ').convert(build.config),
     );
   }
 

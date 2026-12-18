@@ -30,6 +30,7 @@ class Rule {
     this.port,
     this.network,
     this.protocol,
+    this.process,
     this.outboundTag,
     this.balancerTag,
   });
@@ -43,6 +44,9 @@ class Rule {
   final Object? port;
   final String? network;
   final List<String>? protocol;
+
+  /// Windows process paths (prefix match); Xray only supports `process` on Windows.
+  final List<String>? process;
   final String? outboundTag;
   final String? balancerTag;
 
@@ -54,6 +58,7 @@ class Rule {
     'port': ?port,
     'network': ?network,
     'protocol': ?protocol,
+    'process': ?process,
     'outboundTag': ?outboundTag,
     'balancerTag': ?balancerTag,
   };

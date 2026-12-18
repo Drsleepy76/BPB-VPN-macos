@@ -300,6 +300,7 @@ Future<XrayBuild> buildDomainFronting(XrayContext ctx) async {
   ];
 
   final rules = <Rule>[
+    ?windowsProcessBypassRule(ctx),
     Rule(inboundTag: exitOnly, port: 53, outboundTag: 'dns-out'),
     const Rule(inboundTag: [_cfH2c], outboundTag: 'tls-repack-cf-dns'),
     const Rule(inboundTag: [_googleH2c], outboundTag: 'tls-repack-google-dns'),
@@ -381,6 +382,8 @@ Future<XrayBuild> buildDomainFronting(XrayContext ctx) async {
         geo: geo,
         isBalancer: false,
         dnsOutbound: 'dns-out-exit',
+        // The bypass rule was already added at the front of this same list.
+        includeProcessBypass: false,
       ),
   ];
 

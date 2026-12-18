@@ -76,13 +76,6 @@ class VpnChannel {
     if (_isWindows) await _systemProxy.restore();
   }
 
-  static Map<String, dynamic> configForDisplay(
-    Map<String, dynamic> config, {
-    required bool proxyOnly,
-  }) => _isWindows
-      ? WindowsCore.instance.prepareConfig(config, proxyOnly: proxyOnly)
-      : config;
-
   /// Asks for VPN permission if needed; true when granted.
   /// Asks for notification permission and, when [vpn], the VPN permission.
   static Future<bool> prepare({bool vpn = true}) async {

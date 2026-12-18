@@ -37,7 +37,6 @@ class WindowsCore {
     Platform.environment['LOCALAPPDATA'],
   );
 
-  // WinTun still hijacks dnscache even the process is bypassed in routing.
   final String _directory;
   final CoreProcessStarter _startProcess;
   final WindowsLogs _logs;
@@ -73,34 +72,6 @@ class WindowsCore {
     final client = _client;
     if (client == null) throw StateError('Windows core is not running.');
     return client;
-  }
-
-  Map<String, dynamic> prepareConfig(
-    Map<String, dynamic> config, {
-    required bool proxyOnly,
-  }) {
-    if (!_experimentalProcessBypass || proxyOnly) return config;
-    final routing = config['routing'];
-    if (routing is! Map || routing['rules'] is! List) {
-      throw StateError('Windows process routing requires Xray routing rules.');
-    }
-    final directory = Directory(_directory)
-        .resolveSymbolicLinksSync()
-        .replaceAll(r'\', '/');
-    return {
-      ...config,
-      'routing': {
-        ...Map<String, dynamic>.from(routing),
-        'rules': [
-          {
-            'inboundTag': ['tun-in'],
-            'process': [directory.endsWith('/') ? directory : '$directory/'],
-            'outboundTag': 'direct',
-          },
-          ...(routing['rules'] as List),
-        ],
-      },
-    };
   }
 
   Future<T> _serial<T>(Future<T> Function() action) {
@@ -166,7 +137,6 @@ class WindowsCore {
       );
     }
 
-    final routedConfig = prepareConfig(config, proxyOnly: proxyOnly);
     Map<String, dynamic>? ssh;
     if (sshConfig != null && sshConfig.isNotEmpty) {
       final decoded = jsonDecode(sshConfig);
@@ -210,7 +180,7 @@ class WindowsCore {
     final client = _requireClient();
     try {
       await client.startVpn(
-        config: routedConfig,
+        config: config,
         verify: verify,
         ssh: ssh,
         psiphon: controlled?.name == 'psiphon' ? exit : null,

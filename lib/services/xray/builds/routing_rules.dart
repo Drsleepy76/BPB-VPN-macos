@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:bpb/services/xray/models.dart';
 
 import '../../../models/settings.dart' show ExitNode;
@@ -6,18 +8,44 @@ import '../geo_assets.dart';
 import '../routing.dart';
 import 'constants.dart';
 
+/// Windows routes the app's own process around the TUN unless the build disables the bypass.
+const _windowsProcessBypassEnabled = bool.fromEnvironment(
+  'BPB_WINDOWS_EXPERIMENTAL_PROCESS_BYPASS',
+  defaultValue: true,
+);
+
+/// Windows: send the app's own process direct before every other rule. WinTun still hijacks
+/// dnscache even when the process is bypassed in the system routing table, so Xray must bypass
+/// it in routing. Only the TUN (VPN) mode has such traffic; proxy mode has no `tun-in`.
+Rule? windowsProcessBypassRule(XrayContext ctx) {
+  if (!_windowsProcessBypassEnabled || !ctx.isWindows || !ctx.isVpnMode) {
+    return null;
+  }
+  final directory = Directory(File(Platform.resolvedExecutable).parent.path)
+      .resolveSymbolicLinksSync()
+      .replaceAll(r'\', '/');
+  return Rule(
+    inboundTag: const ['tun-in'],
+    process: [directory.endsWith('/') ? directory : '$directory/'],
+    outboundTag: 'direct',
+  );
+}
+
 /// The routing rules, in the order Xray applies them.
 List<Rule> buildRoutingRules(
   XrayContext ctx, {
   required List<GeoAsset> geo,
   required bool isBalancer,
   required String dnsOutbound,
+  bool includeProcessBypass = true,
 }) {
   final routing = ctx.profile.routing;
   final isServerlessPacket = ctx.isSlPacket;
   final isServerlessDns = ctx.isSlDns;
   final listenners = ctx.isVpnMode ? ['tun-in', 'mixed-in'] : ['mixed-in'];
+  final bypass = includeProcessBypass ? windowsProcessBypassRule(ctx) : null;
   final rules = <Rule>[
+    ?bypass,
     Rule(inboundTag: listenners, port: 53, outboundTag: dnsOutbound),
   ];
 

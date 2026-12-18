@@ -449,7 +449,7 @@ void main() {
   });
 
   for (final name in ['tor', 'psiphon']) {
-    test('experimental VPN routes $name and app processes directly', () async {
+    test('VPN passes the config through unchanged with a $name exit', () async {
       final vpn = _CoreProcess();
       final core = coreWith(vpn, experimentalProcessBypass: true);
       final originalRules = [
@@ -473,43 +473,15 @@ void main() {
             : psiphonLaunch(direct: true),
       );
       final routed = vpn.startParams!['config'] as Map;
-      expect(
-        routed['routing'],
-        core.prepareConfig(config, proxyOnly: false)['routing'],
-      );
-      final routing = routed['routing'] as Map;
-      final rules = routing['rules'] as List;
-      expect(rules.first, {
-        'inboundTag': ['tun-in'],
-        'process': [
-          '${directory.resolveSymbolicLinksSync().replaceAll(r'\', '/')}/',
-        ],
-        'outboundTag': 'direct',
-      });
-      expect(rules.skip(1).toList(), originalRules);
-      expect(config['routing']!['rules'], same(originalRules));
+      expect(routed['routing'], config['routing']);
+      expect((routed['routing'] as Map)['rules'], originalRules);
       vpn.pushVpn({'state': 'connected', 'connectedAt': 1});
       await connected.timeout(const Duration(seconds: 2));
       await core.stop();
     });
   }
 
-  test('Windows process routing is enabled by default', () {
-    final config = {
-      'routing': {'rules': <Object>[]},
-    };
-    final routed = WindowsCore.instance.prepareConfig(config, proxyOnly: false);
-    final routing = routed['routing'] as Map;
-    expect((routing['rules'] as List).first, {
-      'inboundTag': ['tun-in'],
-      'process': [
-        '${File(Platform.resolvedExecutable).parent.resolveSymbolicLinksSync().replaceAll(r'\', '/')}/',
-      ],
-      'outboundTag': 'direct',
-    });
-  });
-
-  test('experimental routing leaves proxy mode unchanged', () async {
+  test('config passes through unchanged in proxy mode', () async {
     final vpn = _CoreProcess();
     final core = coreWith(vpn, experimentalProcessBypass: true);
     final config = {
@@ -527,7 +499,7 @@ void main() {
     await core.stop();
   });
 
-  test('experimental routing preserves the chained exit upstream', () async {
+  test('VPN config preserves the chained exit upstream', () async {
     final vpn = _CoreProcess();
     final core = coreWith(vpn, experimentalProcessBypass: true);
     await core.start(
@@ -546,29 +518,10 @@ void main() {
       controlled: psiphonLaunch(),
     );
     final rules = vpn.startParams!['config']['routing']['rules'] as List;
-    expect(rules.first['inboundTag'], ['tun-in']);
-    expect(rules.last, {
-      'inboundTag': ['psiphon-in'],
-      'outboundTag': 'proxy',
-    });
+    expect(rules, [
+      {'inboundTag': ['psiphon-in'], 'outboundTag': 'proxy'},
+    ]);
     await core.stop();
-  });
-
-  test('experimental VPN rejects missing routing before launching', () async {
-    var launched = false;
-    final core = WindowsCore.forTesting(directory.path, (
-      executable,
-      args, {
-      workingDirectory,
-    }) async {
-      launched = true;
-      return _CoreProcess();
-    }, experimentalProcessBypass: true);
-    await expectLater(
-      core.start({}, proxyOnly: false, verify: false),
-      throwsA(isA<StateError>()),
-    );
-    expect(launched, isFalse);
   });
 
   test('vpn.start gets the routed config, ssh and the exit parameters without its name', () async {
