@@ -1106,6 +1106,16 @@ class Profile {
 
 enum AppMode { vpn, proxy, systemProxy }
 
+/// The labels of the app modes, shared by the home page's dropdown and the
+/// Windows tray menu so both show exactly the same choices.
+extension AppModeLabel on AppMode {
+  String get label => switch (this) {
+    AppMode.vpn => 'VPN mode',
+    AppMode.proxy => 'Proxy mode',
+    AppMode.systemProxy => 'Set system proxy',
+  };
+}
+
 enum PerAppMode { off, include, exclude }
 
 /// Where traffic leaves for the internet, after the connection type's own outbound.

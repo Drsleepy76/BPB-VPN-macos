@@ -1,5 +1,10 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
+import 'models/settings.dart';
+import 'services/windows/tray.dart';
 import 'state/app_state.dart';
 import 'ui/home_page.dart';
 import 'ui/setup_wizard.dart';
@@ -9,7 +14,60 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final state = AppState();
   await state.init();
+  await _initTray(state);
   runApp(BpbApp(state: state));
+}
+
+/// Connects the Windows notification-area icon to the app state. Off Windows
+/// this is a no-op.
+Future<void> _initTray(AppState state) async {
+  if (!Platform.isWindows) return;
+
+  void sync() {
+    unawaited(
+      WindowsTray.setState(status: state.status, mode: state.device.appMode),
+    );
+  }
+
+  void syncTheme() => unawaited(
+    WindowsTray.setTheme(state.themeMode.value.name),
+  );
+
+  await WindowsTray.init(
+    labels: {for (final mode in AppMode.values) mode: mode.label},
+    onAction: (action) {
+      switch (action) {
+        case 'toggle':
+          unawaited(state.toggle());
+          break;
+        case 'vpn':
+        case 'proxy':
+        case 'systemProxy':
+          state.setAppMode(AppMode.values.byName(action));
+          break;
+        case 'exit':
+          state.removeListener(sync);
+          state.themeMode.removeListener(syncTheme);
+          unawaited(() async {
+            try {
+              await state.disconnect();
+            } catch (_) {
+              // Still quit; a failed stop is reported in the app state.
+            }
+            await WindowsTray.quit();
+            // Fallback in case the native runner could not quit.
+            exit(0);
+          }());
+          break;
+        default:
+          break;
+      }
+    },
+  );
+  state.addListener(sync);
+  state.themeMode.addListener(syncTheme);
+  sync();
+  syncTheme();
 }
 
 class BpbApp extends StatelessWidget {

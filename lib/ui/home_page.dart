@@ -44,11 +44,7 @@ class HomePage extends StatelessWidget {
                 ? AppMode.values
                 : const [AppMode.vpn, AppMode.proxy],
             selected: state.device.appMode,
-            label: (v) => switch (v) {
-              AppMode.vpn => 'VPN mode',
-              AppMode.proxy => 'Proxy mode',
-              AppMode.systemProxy => 'Set system proxy',
-            },
+            label: (v) => v.label,
             onSelected: state.setAppMode,
             enabled: !state.isBusy,
           ),
