@@ -12,6 +12,7 @@ import 'tor/tor_install.dart';
 import 'xray/builds/constants.dart' show localProxyPort, torControlPort;
 import 'windows/core.dart';
 import 'windows/platform.dart';
+import 'windows/system_proxy.dart';
 import 'windows/utility.dart';
 import 'core/controlled_launch.dart';
 
@@ -43,6 +44,11 @@ class VpnChannel {
   static bool get _isWindows =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
+  static final _systemProxy = SystemProxyController(
+    setSettings: WindowsPlatform.setSystemProxy,
+    restoreSettings: WindowsPlatform.restoreSystemProxy,
+  );
+
   static Stream<VpnStateEvent> get states =>
       (_isWindows
               ? WindowsCore.instance.events
@@ -62,12 +68,12 @@ class VpnChannel {
           });
 
   static void _restoreSystemProxy() {
-    WindowsPlatform.restoreSystemProxy().catchError((_) {});
+    _systemProxy.restore().catchError((_) {});
   }
 
   /// Puts back the system proxy a previous run left set (Windows).
   static Future<void> recoverSystemProxy() async {
-    if (_isWindows) await WindowsPlatform.restoreSystemProxy();
+    if (_isWindows) await _systemProxy.restore();
   }
 
   static Map<String, dynamic> configForDisplay(
@@ -134,7 +140,7 @@ class VpnChannel {
       );
       if (systemProxy) {
         try {
-          await WindowsPlatform.setSystemProxy(localProxyPort);
+          await _systemProxy.set(localProxyPort);
         } catch (_) {
           await WindowsCore.instance.stop();
           rethrow;
@@ -142,7 +148,7 @@ class VpnChannel {
       } else {
         // A restart from System proxy to another mode: put the previous proxy back
         // (nothing to do when none was set).
-        await WindowsPlatform.restoreSystemProxy().catchError((_) {});
+        await _systemProxy.restore().catchError((_) {});
       }
       return;
     }
@@ -338,7 +344,7 @@ class VpnChannel {
   static Future<void> stop() async {
     if (!_isWindows) return _methods.invokeMethod('stop');
     await WindowsCore.instance.stop();
-    await WindowsPlatform.restoreSystemProxy();
+    await _systemProxy.restore();
   }
 
   /// Starts the local ECH gateway (networking/), used when Cloudflare can't be reached directly.

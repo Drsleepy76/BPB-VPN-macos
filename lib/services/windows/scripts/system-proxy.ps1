@@ -24,6 +24,8 @@ if ($Action -eq 'Set') {
   Set-ItemProperty -LiteralPath $key -Name ProxyServer -Value "127.0.0.1:$Port"
   Set-ItemProperty -LiteralPath $key -Name ProxyOverride -Value 'localhost;127.*;10.*;172.16.*;172.17.*;172.18.*;172.19.*;172.20.*;172.21.*;172.22.*;172.23.*;172.24.*;172.25.*;172.26.*;172.27.*;172.28.*;172.29.*;172.30.*;172.31.*;192.168.*;<local>'
 } else {
+  # A duplicate/concurrent restore may find the backup already removed: do nothing.
+  if (-not (Test-Path -LiteralPath $Backup)) { return }
   $old = $json.DeserializeObject([IO.File]::ReadAllText($Backup))
   Set-ItemProperty -LiteralPath $key -Name ProxyEnable -Value ([int]$old['enable'])
   if ($old['server']) {
@@ -36,7 +38,7 @@ if ($Action -eq 'Set') {
   } else {
     Remove-ItemProperty -LiteralPath $key -Name ProxyOverride -ErrorAction SilentlyContinue
   }
-  Remove-Item -LiteralPath $Backup
+  Remove-Item -LiteralPath $Backup -Force -ErrorAction SilentlyContinue
 }
 
 # Tell running programs the proxy settings changed (INTERNET_OPTION_SETTINGS_CHANGED, _REFRESH).
