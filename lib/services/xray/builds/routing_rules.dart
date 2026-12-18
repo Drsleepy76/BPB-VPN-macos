@@ -101,14 +101,26 @@ List<Rule> buildRoutingRules(
         .where((g) => !g.isBlock && g.dns != GeoDns.antiSanction)
         .map((g) => g.geosite),
     ...routing.bypass.domains.map((d) => 'domain:$d'),
-    if (ctx.antiSanction)
-      ...geo.where((g) => g.dns == GeoDns.antiSanction).map((g) => g.geosite),
-    if (ctx.antiSanction)
-      ...routing.sanctionBypass.domains.map((d) => 'domain:$d'),
   ];
   rules.add(
     Rule(domain: bypassDomains, outboundTag: 'direct', inboundTag: inboundTag),
   );
+
+  if (ctx.antiSanction) {
+    final sanctionDomains = [
+      ...geo.where((g) => g.dns == GeoDns.antiSanction).map((g) => g.geosite),
+      ...routing.sanctionBypass.domains.map((d) => 'domain:$d'),
+    ];
+    if (sanctionDomains.isNotEmpty) {
+      rules.add(
+        Rule(
+          domain: sanctionDomains,
+          outboundTag: 'direct-sanction',
+          inboundTag: inboundTag,
+        ),
+      );
+    }
+  }
 
   final blockIps = [
     '10.10.34.0/24',

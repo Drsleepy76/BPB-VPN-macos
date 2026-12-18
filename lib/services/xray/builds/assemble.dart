@@ -1,3 +1,5 @@
+import 'package:bpb/services/xray/stream.dart';
+
 import '../config.dart';
 import '../context.dart';
 import '../inbounds.dart' as inbound;
@@ -58,6 +60,16 @@ Future<XrayBuild> assemble(
       if (ctx.chainedExit)
         outbound.Socks(tag: 'exit', address: '127.0.0.1', port: exitPort),
       const outbound.Freedom(tag: 'direct'),
+      if (ctx.antiSanction)
+        const outbound.Freedom(
+          tag: 'direct-sanction',
+          streamSettings: StreamSettings(
+            sockopt: Sockopt(
+              domainStrategy: 'ForceIP',
+              happyEyeballs: HappyEyeballs(),
+            ),
+          ),
+        ),
       const outbound.Blackhole(tag: 'block', responseType: 'http'),
     ],
     routing: Routing(
