@@ -5,6 +5,7 @@ import 'dart:ffi' show Abi;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'log_chunk.dart';
 import 'mitm_ca.dart';
 import 'psiphon/psiphon_config.dart';
 import 'tor/tor_install.dart';
@@ -270,9 +271,23 @@ class VpnChannel {
   }
 
   /// The end of Xray's log for the current/last connection.
-  static Future<String> readLog({String log = 'xray'}) async => _isWindows
-      ? WindowsCore.instance.readLog(log)
-      : await _methods.invokeMethod<String>('readLog', {'log': log}) ?? '';
+  /// The whole lines of [log] after [offset] bytes; [head] is the one the previous read gave
+  /// (see [LogChunk]).
+  static Future<LogChunk> readLog({
+    String log = 'xray',
+    int offset = 0,
+    String head = '',
+  }) async {
+    if (_isWindows) {
+      return WindowsCore.instance.readLog(log, offset: offset, head: head);
+    }
+    final map = await _methods.invokeMapMethod<Object?, Object?>('readLog', {
+      'log': log,
+      'offset': offset,
+      'head': head,
+    });
+    return map == null ? LogChunk.empty : LogChunk.fromMap(map);
+  }
 
   /// Bytes in each log ("xray", "tor", "psiphon") since the last connect.
   static Future<Map<String, int>> logSizes() async => _isWindows

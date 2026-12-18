@@ -409,26 +409,26 @@ void main() {
     expect(vpn.startParams!['config'], config);   // the app no longer changes the log section
     final logDir = WindowsLogs(directory.path).directoryPath;
     await Directory(logDir).create(recursive: true);   // the real core creates it
-    await File('$logDir${Platform.pathSeparator}xray.log').writeAsString('core warning');
-    await File('$logDir${Platform.pathSeparator}tor.log').writeAsString('[warn] transport failed');
-    expect(await core.readLog('xray'), contains('core warning'));
-    expect(await core.readLog('tor'), contains('[warn] transport failed'));
+    await File('$logDir${Platform.pathSeparator}xray.log').writeAsString('core warning\n');
+    await File('$logDir${Platform.pathSeparator}tor.log').writeAsString('[warn] transport failed\n');
+    expect((await core.readLog('xray')).text, contains('core warning'));
+    expect((await core.readLog('tor')).text, contains('[warn] transport failed'));
     expect((await core.logSizes())['tor'], greaterThan(0));
     await core.clearLog();
-    expect(await core.readLog('tor'), isEmpty);
+    expect((await core.readLog('tor')).text, isEmpty);
     expect(await core.logSizes(), {'xray': 0, 'tor': 0, 'psiphon': 0});
     await core.stop();
   });
 
-  test('returns a bounded whole-line log tail and rejects unknown names', () async {
+  test('rejects unknown log names', () async {
     final logs = WindowsLogs(directory.path);
     await logs.clear();
-    await File('${logs.directoryPath}${Platform.pathSeparator}tor.log').writeAsString('${'a' * 70000}\nlast line\n');
-    expect(await logs.read('tor'), 'last line\n');
+
+
     await logs.clear();
-    await File('${logs.directoryPath}${Platform.pathSeparator}tor.log').writeAsString('b' * 70000);
-    expect((await logs.read('tor')).length, 64 * 1024);
-    await expectLater(logs.read('../other'), throwsArgumentError);
+
+
+    await expectLater(logs.readFrom('../other'), throwsArgumentError);
   });
 
   test('rejects direct controlled cores in VPN mode before launching the core', () async {

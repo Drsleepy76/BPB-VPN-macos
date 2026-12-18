@@ -211,7 +211,20 @@ class MainActivity : FlutterActivity() {
                 name = call.argument<String>("name") ?: "file.json",
                 content = call.argument<String>("content") ?: "",
             )
-            "readLog" -> runInBackground(result) { CoreLog.tail(this, call.argument<String>("log") ?: CoreLog.XRAY) }
+            "readLog" -> runInBackground(result) {
+                val chunk = CoreLog.read(
+                    this,
+                    call.argument<String>("log") ?: CoreLog.XRAY,
+                    call.argument<Number>("offset")?.toLong() ?: 0L,
+                    call.argument<String>("head") ?: "",
+                )
+                mapOf(
+                    "text" to chunk.text,
+                    "offset" to chunk.offset,
+                    "head" to chunk.head,
+                    "reset" to chunk.reset,
+                )
+            }
             "logSizes" -> runInBackground(result) { CoreLog.sizes(this) }
             "clearLog" -> runInBackground(result) {
                 CoreLog.clear(this)

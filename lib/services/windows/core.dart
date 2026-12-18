@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/controlled_launch.dart';
 import '../core/core.dart';
+import '../log_chunk.dart';
 import 'logs.dart';
 
 class WindowsCore {
@@ -232,7 +233,8 @@ class WindowsCore {
     })));
   }
 
-  Future<String> readLog(String name) => _logs.read(name);
+  Future<LogChunk> readLog(String name, {int offset = 0, String head = ''}) =>
+      _logs.readFrom(name, offset: offset, head: head);
 
   Future<Map<String, int>> logSizes() => _logs.sizes();
 
