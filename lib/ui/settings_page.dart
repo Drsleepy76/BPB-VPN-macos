@@ -1007,11 +1007,13 @@ class _MitmCaTileState extends State<_MitmCaTile> {
       builder: (context) => AlertDialog(
         icon: const Icon(Symbols.verified_user_rounded, size: 36, weight: 600),
         title: const Text('Install certificate'),
-        content: const Text(
-          'Certificate will be saved to Downloads folder. Install it in Settings → '
-          'Security → Encryption & credentials → Install a certificate → CA certificate.\n\n'
-          'Never share BPB certificate files with anyone. Whoever has them can sniff your '
-          'browser traffic.',
+        content: Text(
+          Platform.isAndroid
+              ? 'Certificate will be saved to Downloads folder. Install it in Settings → '
+                    'Security → Encryption & credentials → Install a certificate → CA certificate.\n\n'
+                    'Never share BPB certificate files with anyone. Whoever has them can sniff your '
+                    'browser traffic.'
+              : 'Certificate will be installed on your OS automatically.',
         ),
         actions: [
           TextButton(
