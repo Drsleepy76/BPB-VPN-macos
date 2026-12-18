@@ -28,6 +28,7 @@ class _DnsPageState extends State<DnsPage> {
   late List<SelectedDnsServer> _configuredServers;
   final Map<String, bool> _selectedServers = {};
   final Map<String, String?> _testResults = {};
+  int _testEpoch = 0;
   bool _isLoading = true;
 
   List<String> get _configuredAddresses =>
@@ -106,6 +107,9 @@ class _DnsPageState extends State<DnsPage> {
     setState(() {
       _selectedType = type;
       _selectedServers.clear();
+      // Results belong to the protocol they were measured with.
+      _testResults.clear();
+      _testEpoch++;
       if (type == 'doh') _selectDefaultPrivateServers();
     });
     _saveCustomServers();
@@ -171,8 +175,10 @@ class _DnsPageState extends State<DnsPage> {
     String? serverHost,
     String? serverPath,
   }) async {
+    final epoch = _testEpoch;
     void finish(String result) {
-      if (!mounted) return;
+      // The protocol changed while the test ran: its result is no longer relevant.
+      if (!mounted || epoch != _testEpoch) return;
       setState(() => _testResults[key] = result);
     }
 
