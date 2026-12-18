@@ -464,6 +464,19 @@ func TestInvokeWithStringID(t *testing.T) {
 	}
 }
 
+// The Android app reaches the core through NewCore and Invoke (gomobile binds this package).
+func TestNewCoreInvoke(t *testing.T) {
+	core := NewCore()
+	t.Cleanup(func() { core.Close() })
+	var result reply
+	if err := json.Unmarshal([]byte(core.Invoke(`{"method":"core.version"}`)), &result); err != nil {
+		t.Fatal(err)
+	}
+	if !result.Success {
+		t.Fatalf("response: %+v", result)
+	}
+}
+
 func TestPanicBecomesError(t *testing.T) {
 	methods["test.panic"] = func(*Core, json.RawMessage) (any, error) { panic("boom") }
 	t.Cleanup(func() { delete(methods, "test.panic") })
