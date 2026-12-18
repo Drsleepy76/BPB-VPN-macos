@@ -32,7 +32,7 @@ outbound.Vless vlessOutboundFor(
     port: port,
     id: ctx.uuid,
     streamSettings: StreamSettings(
-      network: Ws(host: host, path: '${randomPath(ctx.random)}?ed=2560'),
+      network: Ws(host: host, path: '/?ed=2560'),
       security: Tls(
         serverName: sni,
         fingerprint: vless.tlsFingerprint,
@@ -75,7 +75,7 @@ Future<XrayBuild> buildVlessBrowserDialer(
     port: 443,
     id: ctx.uuid,
     streamSettings: StreamSettings(
-      network: Ws(host: host, path: '${randomPath(ctx.random)}?ed=2560'),
+      network: Ws(host: host, path: '/?ed=2560'),
       security: Tls(serverName: host, alpn: ['http/1.1']),
       sockopt: Sockopt(
         domainStrategy: 'UseIP',

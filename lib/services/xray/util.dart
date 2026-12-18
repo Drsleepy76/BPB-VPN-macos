@@ -16,12 +16,12 @@ String xrayDns(String dns) =>
     dns.startsWith('quic://') ? 'quic+local://${dns.substring(7)}' : dns;
 
 /// A random URL path of 16-32 letters and digits.
-String randomPath(Random random) {
-  const chars =
-      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  final length = 16 + random.nextInt(17);
-  return '/${List.generate(length, (_) => chars[random.nextInt(chars.length)]).join()}';
-}
+// String randomPath(Random random) {
+//   const chars =
+//       'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+//   final length = 16 + random.nextInt(17);
+//   return '/${List.generate(length, (_) => chars[random.nextInt(chars.length)]).join()}';
+// }
 
 /// [input] with each letter randomly upper-cased (0x20 case randomization).
 String randomizeCase(Random random, String input) =>

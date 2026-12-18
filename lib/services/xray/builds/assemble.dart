@@ -106,7 +106,7 @@ List<inbound.Inbound> localInbounds(
     if (ctx.isVpnMode)
       inbound.Tun(
         tag: 'tun-in',
-        name: ctx.isWindows ? 'bpb' : 'xray0',
+        name: 'bpb',
         mtu: ctx.isWindows ? 1500 : device.mtu,
         sniffing: ctx.isWindows
             ? const inbound.Sniffing(destOverride: ['http', 'tls'])

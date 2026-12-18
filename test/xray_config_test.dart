@@ -265,7 +265,7 @@ void main() {
     expect(build.probeOutboundTag, 'routing');
     expect((c['inbounds'] as List).first['protocol'], 'tun');
     expect((c['inbounds'] as List).first['settings'], {
-      'name': 'xray0',
+      'name': 'bpb',
       'MTU': 1500,
     });
     final proxy = (c['outbounds'] as List).first as Map;
