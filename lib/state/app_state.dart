@@ -27,6 +27,7 @@ import '../services/warp.dart';
 import '../services/windows/platform.dart';
 import '../services/windows/tray.dart';
 import '../services/xray/models.dart';
+import '../services/xray/resolver.dart';
 import '../services/xray/xray_config_builder.dart';
 
 /// The app's state. Settings live in three stores (see models/settings.dart): the profile,
@@ -125,8 +126,9 @@ class AppState extends ChangeNotifier {
       for (final entry in deployments.where(
         (entry) => entry.account.id == current.account.id,
       ))
-        'https://${entry.deployment.host}/$id',
-      if (customDomain != null) 'https://$customDomain/$id',
+        Resolver.doh(entry.deployment.host, path: '/$id').address('doh'),
+      if (customDomain != null)
+        Resolver.doh(customDomain, path: '/$id').address('doh'),
     }.toList();
   }
 

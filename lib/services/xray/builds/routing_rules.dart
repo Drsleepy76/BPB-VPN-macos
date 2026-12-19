@@ -64,7 +64,7 @@ List<Rule> buildRoutingRules(
     );
   }
 
-  if (isServerlessDns) {
+  if (isServerlessDns && ctx.hasFakeSniResolver) {
     for (final name in fakeSniServers.keys) {
       rules.add(
         Rule(inboundTag: ['$name-dns'], outboundTag: 'tls-wrapper-$name'),

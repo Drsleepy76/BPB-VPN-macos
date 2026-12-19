@@ -57,6 +57,8 @@ class XrayContext {
   bool get isSlDns =>
       mode == ConnectionMode.serverless &&
       serverlessModeOf(device) == ServerlessMode.dns;
+  
+  bool get hasFakeSniResolver => serverless.dnsSettings.fakeSniServers;
 
   bool get isSlPacket =>
       mode == ConnectionMode.serverless &&

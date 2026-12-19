@@ -1,11 +1,9 @@
-import 'dart:io';
-
 import '../../../models/settings.dart' show SelectedDnsServer;
-import '../../public_dns.dart' show dnsHostOf;
 import '../context.dart';
 import '../dns.dart' as dns;
 import '../geo_assets.dart';
 import '../models.dart';
+import '../resolver.dart';
 import '../util.dart';
 import 'constants.dart';
 
@@ -35,7 +33,7 @@ Future<dns.Dns> buildDns(
   /// Serverless's DoH servers and their hosts entries (Cloudflare's: a domain, resolved with
   /// the local DNS).
   final serverlessPacketDoh = {
-    'dns.google': ['8.8.8.8', '8.8.4.4'],
+    'dns.google': Resolver.byId('google').bootstraps.v4,
     'cloudflare-dns.com': ['cloudflare.com'],
   };
 
@@ -48,7 +46,9 @@ Future<dns.Dns> buildDns(
   if (isServerlessPacket) {
     serverlessPacketDoh.forEach((host, ips) {
       hosts[host] = ips;
-      servers.add(dns.Server('https://$host/dns-query', tag: 'remote-dns'));
+      servers.add(
+        dns.Server(Resolver.doh(host).address('doh'), tag: 'remote-dns'),
+      );
     });
   }
 
@@ -60,21 +60,19 @@ Future<dns.Dns> buildDns(
               .map((address) => SelectedDnsServer(addresses: [address]))
               .toList()
         : dnsSettings.servers;
+
     for (final selectedServer in selectedServers) {
-      for (final address in selectedServer.addresses) {
-        final host = dnsHostOf(address);
-        final ip = InternetAddress.tryParse(host);
-        if (!ipv6 && ip?.type == InternetAddressType.IPv6) {
-          continue;
-        }
-        final server = address
-            .replaceFirst('https://', 'https+local://')
-            .replaceFirst('tcp://', 'tcp+local://')
-            .replaceFirst('quic://', 'quic+local://');
+      final bootstraps = Resolver.usable(selectedServer.bootstraps, ipv6: ipv6);
+      for (final address in Resolver.usable(
+        selectedServer.addresses,
+        ipv6: ipv6,
+      )) {
+        final host = Resolver.hostOf(address);
+        final server = Resolver.toXray(address, direct: true);
 
         if (isDomain(host)) {
-          if (selectedServer.bootstraps.isNotEmpty) {
-            hosts[host] = selectedServer.bootstraps;
+          if (bootstraps.isNotEmpty) {
+            hosts[host] = bootstraps;
           } else {
             unknownHosts.add(host);
           }
@@ -87,7 +85,10 @@ Future<dns.Dns> buildDns(
       fakeSniServers.forEach((name, config) {
         final address = config.address;
         servers.add(dns.Server('h2c://$address/dns-query', tag: '$name-dns'));
-        hosts['$name.bootstraps'] = config.bootstraps;
+        hosts['$name.bootstraps'] = Resolver.usable(
+          config.bootstraps,
+          ipv6: ipv6,
+        );
       });
     }
   }
@@ -122,13 +123,6 @@ Future<dns.Dns> buildDns(
     fakeDnsDomains.add(g.geosite);
   }
 
-  final sanctionDomains = [
-    ...geo
-        .where((g) => !g.isBlock && g.dns == GeoDns.antiSanction)
-        .map((g) => g.geosite),
-    ...routing.sanctionBypass.domains.map((d) => 'domain:$d'),
-  ];
-
   final bypassDomains = [
     ...geo
         .where((g) => !g.isBlock && g.geoip == null && g.dns == GeoDns.local)
@@ -138,19 +132,28 @@ Future<dns.Dns> buildDns(
     ...unknownHosts.map((d) => 'full:$d'),
   ];
 
-  if (ctx.antiSanction && sanctionDomains.isNotEmpty) {
-    final antiSanction = general.antiSanctionDns;
-    servers.add(
-      dns.Server(
-        xrayDns(antiSanction),
-        domains: sanctionDomains,
-        skipFallback: skipFallback,
-        finalQuery: true,
-      ),
-    );
-    // A DoH domain is resolved with the local DNS (BPB's buildDNS).
-    final host = dnsHostOf(antiSanction);
-    if (isDomain(host)) bypassDomains.add('full:$host');
+  if (ctx.antiSanction) {
+    final sanctionDomains = [
+      ...geo
+          .where((g) => !g.isBlock && g.dns == GeoDns.antiSanction)
+          .map((g) => g.geosite),
+      ...routing.sanctionBypass.domains.map((d) => 'domain:$d'),
+    ];
+
+    if (sanctionDomains.isNotEmpty) {
+      final antiSanction = general.antiSanctionDns;
+      servers.add(
+        dns.Server(
+          Resolver.toXray(antiSanction, direct: false),
+          domains: sanctionDomains,
+          skipFallback: skipFallback,
+          finalQuery: true,
+        ),
+      );
+      // A DoH domain is resolved with the local DNS (BPB's buildDNS).
+      final host = Resolver.hostOf(antiSanction);
+      if (isDomain(host)) bypassDomains.add('full:$host');
+    }
   }
 
   if (isServerlessPacket) {

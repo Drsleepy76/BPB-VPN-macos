@@ -17,7 +17,7 @@ class XrayConfigBuilder {
   static const httpsPorts = c.httpsPorts;
   static const probeUrl = c.probeUrl;
   static const connectivityUrl = c.connectivityUrl;
-  static const fakeSniServers = c.fakeSniServers;
+  static final fakeSniServers = c.fakeSniServers;
   static const localProxyPort = c.localProxyPort;
   static const exitUpstreamPort = c.exitUpstreamPort;
   static const exitPort = c.exitPort;

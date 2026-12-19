@@ -24,8 +24,6 @@
 /scripts/__pycache__/
 !/assets/fonts/**
 !/assets/icons/**
-!/assets/dns/
-!/assets/dns/**
 
 # Android
 !/android/build.gradle.kts

@@ -323,9 +323,9 @@ void main() {
       expect(tun['settings'], {
         'name': 'bpb',
         'MTU': 1500,
-        'gateway': ['10.0.0.1/16', 'fc00::1/64'],
+        'gateway': ['10.0.0.1/16'],
         'dns': ['1.1.1.1'],
-        'autoSystemRoutingTable': ['0.0.0.0/0', '::/0'],
+        'autoSystemRoutingTable': ['0.0.0.0/0'],
         'autoSystemWfpBlockLeak': ['allexceptlan'],
         'autoOutboundsInterface': 'auto',
       });
@@ -1658,17 +1658,15 @@ void main() {
       final sanction = rules.firstWhere(
         (r) => (r['domain'] as List?)?.contains('geosite:openai') ?? false,
       );
-      expect(identical(bypass, sanction), isTrue);
+      expect(identical(bypass, sanction), isFalse);
       expect(
         bypass['domain'],
         containsAll([
           'geosite:cn',
           'domain:example.ir',
-          'geosite:microsoft',
-          'domain:sanctioned.example.com',
         ]),
       );
-      expect(sanction['outboundTag'], 'direct');
+      expect(sanction['outboundTag'], 'direct-sanction');
       final block = rules.firstWhere(
         (r) =>
             (r['domain'] as List?)?.contains('geosite:category-ads-all') ??

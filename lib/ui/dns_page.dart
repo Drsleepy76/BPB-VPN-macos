@@ -1,12 +1,11 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../models/settings.dart';
 import '../services/vpn_channel.dart';
+import '../services/xray/resolver.dart';
 import '../state/app_state.dart';
 import 'dns_server_dialog.dart';
 import 'prefs.dart';
@@ -21,7 +20,6 @@ class DnsPage extends StatefulWidget {
 }
 
 class _DnsPageState extends State<DnsPage> {
-  List<Map<String, dynamic>> _dnsServers = [];
   late String _selectedType;
   late TextEditingController _testUrlController;
   late List<CustomDnsServer> _customServers;
@@ -29,7 +27,6 @@ class _DnsPageState extends State<DnsPage> {
   final Map<String, bool> _selectedServers = {};
   final Map<String, String?> _testResults = {};
   int _testEpoch = 0;
-  bool _isLoading = true;
 
   List<String> get _configuredAddresses =>
       _configuredServers.expand((server) => server.addresses).toList();
@@ -37,7 +34,6 @@ class _DnsPageState extends State<DnsPage> {
   @override
   void initState() {
     super.initState();
-    _loadDnsServers();
     final state = AppScope.read(context);
     final dnsSettings = state.profile.serverless.dnsSettings;
     _selectedType = dnsSettings.dnsType;
@@ -66,7 +62,12 @@ class _DnsPageState extends State<DnsPage> {
         if (mounted) _saveCustomServers();
       });
     }
-    if (_configuredServers.isNotEmpty) _restoreSavedSelections();
+    if (_configuredServers.isNotEmpty) {
+      _restoreSavedSelections();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _saveCustomServers();
+      });
+    }
     if (_configuredServers.isEmpty &&
         _selectedType == 'doh' &&
         _selectDefaultPrivateServers()) {
@@ -82,27 +83,6 @@ class _DnsPageState extends State<DnsPage> {
     super.dispose();
   }
 
-  Future<void> _loadDnsServers() async {
-    try {
-      final jsonString = await rootBundle.loadString('assets/dns/servers.json');
-      final data = (jsonDecode(jsonString) as List)
-          .cast<Map<String, dynamic>>();
-      setState(() {
-        _dnsServers = data;
-        _isLoading = false;
-        _restoreSavedSelections();
-      });
-      if (_configuredServers.isNotEmpty) _saveCustomServers();
-    } catch (e) {
-      setState(() => _isLoading = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to load DNS servers: $e')),
-        );
-      }
-    }
-  }
-
   void _saveDnsType(String type) {
     setState(() {
       _selectedType = type;
@@ -116,31 +96,16 @@ class _DnsPageState extends State<DnsPage> {
   }
 
   Future<Map<String, dynamic>> _dnsTestRequest(
-    String address, {
-    required String defaultType,
-    String? serverHost,
-    String? serverPath,
-    List<String> ips = const [],
-    List<String> bootstraps = const [],
-  }) async {
-    final uri = Uri.tryParse(address);
-    final type = switch (uri?.scheme.toLowerCase()) {
-      'tcp' => 'tcp',
-      'https' => 'doh',
-      'quic' => 'doq',
-      _ => defaultType,
-    };
-    var host =
-        serverHost ?? (uri?.host.isNotEmpty == true ? uri!.host : address);
-    final usesResolverIps = type == 'tcp' || type == 'udp';
-    var targets = (usesResolverIps ? ips : bootstraps).toList();
-    final addressIp = InternetAddress.tryParse(host);
-    if (type == 'udp' && targets.isEmpty && addressIp != null) {
-      targets = [addressIp.address];
-    } else if (!usesResolverIps &&
+    Resolver server,
+    String protocol,
+  ) async {
+    final host = server.host;
+    final usesResolverIps = protocol == 'tcp' || protocol == 'udp';
+    var targets = (usesResolverIps ? server.ips : server.bootstraps).all();
+    if (!usesResolverIps &&
         targets.isEmpty &&
         host.isNotEmpty &&
-        addressIp == null) {
+        InternetAddress.tryParse(host) == null) {
       // Resolve the DNS server itself locally as bootstrap data. The Go module's reported
       // latency still measures the lookup of its validation endpoint through that server.
       try {
@@ -152,29 +117,24 @@ class _DnsPageState extends State<DnsPage> {
         // Let the module perform its normal local host resolution fallback.
       }
     }
+    final isEncrypted = protocol == 'doh' || protocol == 'doq';
     return {
-      'type': type,
+      'type': protocol,
       'ips': targets,
       'endpoint': _testUrlController.text.trim().isEmpty
           ? ServerlessDnsSettings.defaultTestUrl
           : _testUrlController.text.trim(),
-      if (type == 'doh' || type == 'doq') 'host': host,
-      if ((type == 'doh' || type == 'doq') &&
-          (serverPath ?? uri?.path ?? '').isNotEmpty)
-        'path': serverPath ?? uri!.path,
+      if (isEncrypted) 'host': host,
+      if (isEncrypted && server.path.isNotEmpty) 'path': server.path,
       'timeout_ms': 5000,
     };
   }
 
   Future<void> _testDnsServer(
     String key,
-    String address, {
-    required String type,
-    List<String> ips = const [],
-    List<String> bootstraps = const [],
-    String? serverHost,
-    String? serverPath,
-  }) async {
+    Resolver server,
+    String protocol,
+  ) async {
     final epoch = _testEpoch;
     void finish(String result) {
       // The protocol changed while the test ran: its result is no longer relevant.
@@ -184,14 +144,7 @@ class _DnsPageState extends State<DnsPage> {
 
     setState(() => _testResults[key] = 'Testing...');
     try {
-      final request = await _dnsTestRequest(
-        address,
-        defaultType: type,
-        serverHost: serverHost,
-        serverPath: serverPath,
-        ips: ips,
-        bootstraps: bootstraps,
-      );
+      final request = await _dnsTestRequest(server, protocol);
       final result = await VpnChannel.checkDns(request);
       finish(
         result.ok && result.latency != null
@@ -205,44 +158,13 @@ class _DnsPageState extends State<DnsPage> {
     }
   }
 
-  String _address(Map<String, dynamic> server) {
-    final host = server['host'] as String? ?? '';
-    return switch (_selectedType) {
-      'udp' => host,
-      'tcp' => _tcpServerAddress(host),
-      'doh' => 'https://$host${server['path'] ?? '/dns-query'}',
-      'doq' => 'quic://$host',
-      _ => host,
-    };
-  }
-
-  String _tcpServerAddress(String ip) {
-    final parsed = InternetAddress.tryParse(ip);
-    final host = parsed?.type == InternetAddressType.IPv6
-        ? '[${parsed!.address}]'
-        : parsed?.address ?? ip;
-    return 'tcp://$host';
-  }
-
-  List<String> _publicServerAddresses(Map<String, dynamic> server) {
-    final ips = (server['ips'] as List? ?? const []).cast<String>();
-    return switch (_selectedType) {
-      'udp' => ips,
-      'tcp' => ips.map(_tcpServerAddress).toList(),
-      'doh' || 'doq' => [_address(server)],
-      _ => const [],
-    };
-  }
+  Resolver? _custom(CustomDnsServer server) =>
+      Resolver.parse(server.server, bootstraps: server.bootstrapIps);
 
   List<String> _customServerAddresses(CustomDnsServer server) {
-    final endpoint = parseCustomDnsAddress(server.server);
-    if (endpoint == null) return const [];
-    return switch (endpoint.dnsType) {
-      'udp' => [endpoint.host],
-      'tcp' => [_tcpServerAddress(endpoint.host)],
-      'doh' || 'doq' => [server.server],
-      _ => const [],
-    };
+    final resolver = _custom(server);
+    if (resolver == null) return const [];
+    return resolver.addresses(resolver.protocol!);
   }
 
   void _restoreSavedSelections() {
@@ -251,24 +173,19 @@ class _DnsPageState extends State<DnsPage> {
     _selectedServers.clear();
 
     for (final server in _privateServers()) {
-      final address = server['address']!;
+      final address = server.address('doh');
       if (configuredAddresses.contains(address)) {
         _selectedServers[address] = true;
       }
     }
 
-    for (final server in _dnsServers.where(
-      (server) => server[_selectedType] == true,
+    for (final server in publicResolvers.where(
+      (server) => server.supports(_selectedType),
     )) {
-      final address = _address(server);
-      final expected = _publicServerAddresses(server);
-      final legacyAddress = switch (_selectedType) {
-        'tcp' => 'tcp://${server['host']}:53',
-        'doq' => 'quic://${server['host']}:853',
-        _ => address,
-      };
+      final address = server.address(_selectedType);
+      final expected = server.addresses(_selectedType);
       if (configuredAddresses.contains(address) ||
-          configuredAddresses.contains(legacyAddress) ||
+          configuredAddresses.contains(server.legacyAddress(_selectedType)) ||
           (expected.isNotEmpty &&
               expected.every(configuredAddresses.contains))) {
         _selectedServers[address] = true;
@@ -289,18 +206,19 @@ class _DnsPageState extends State<DnsPage> {
     final rows = <SelectedDnsServer>[];
 
     for (final server in _privateServers()) {
-      if (_selectedServers[server['address']] == true) {
-        rows.add(SelectedDnsServer(addresses: [server['address']!]));
+      final address = server.address('doh');
+      if (_selectedServers[address] == true) {
+        rows.add(SelectedDnsServer(addresses: [address]));
       }
     }
-    for (final server in _dnsServers.where(
-      (server) => server[_selectedType] == true,
+    for (final server in publicResolvers.where(
+      (server) => server.supports(_selectedType),
     )) {
-      if (_selectedServers[_address(server)] != true) continue;
+      if (_selectedServers[server.address(_selectedType)] != true) continue;
       final bootstraps = _selectedType == 'doh' || _selectedType == 'doq'
-          ? (server['bootstraps'] as List? ?? const []).cast<String>()
+          ? server.bootstraps.all()
           : const <String>[];
-      final addresses = _publicServerAddresses(server);
+      final addresses = server.addresses(_selectedType);
       if (addresses.isNotEmpty) {
         rows.add(
           SelectedDnsServer(
@@ -340,47 +258,39 @@ class _DnsPageState extends State<DnsPage> {
     return byAddress.values.toList();
   }
 
-  String _publicServerKey(Map<String, dynamic> server) =>
-      'public:${server['name']}:${server['host']}:${server['path'] ?? ''}';
+  String _publicServerKey(Resolver server) =>
+      'public:${server.name}:${server.host}:${server.path}';
 
   String _customServerKey(CustomDnsServer server) =>
       'custom:${server.name}:${server.server}';
 
-  String _publicInfoAddress(Map<String, dynamic> server) {
+  String _publicInfoAddress(Resolver server) {
     if (_selectedType == 'udp' || _selectedType == 'tcp') {
-      return (server['ips'] as List? ?? const []).join('\n');
+      return server.ips.all().join('\n');
     }
-    return _address(server);
+    return server.address(_selectedType);
   }
 
   String _customInfoAddress(CustomDnsServer server) {
     if (_selectedType == 'udp' || _selectedType == 'tcp') {
-      return parseCustomDnsAddress(server.server)?.host ?? 'No IP configured';
+      return _custom(server)?.host ?? 'No IP configured';
     }
     return server.server;
   }
 
-  String? _customProtocol(CustomDnsServer server) {
-    return parseCustomDnsAddress(server.server)?.dnsType;
-  }
+  String? _customProtocol(CustomDnsServer server) => _custom(server)?.protocol;
 
   Future<void> _testCustomDnsServer(CustomDnsServer server) async {
-    final endpoint = parseCustomDnsAddress(server.server);
-    if (endpoint == null) return;
-    final usesResolverIps =
-        endpoint.dnsType == 'tcp' || endpoint.dnsType == 'udp';
+    final resolver = _custom(server);
+    if (resolver == null) return;
     await _testDnsServer(
       _customServerKey(server),
-      server.server,
-      type: endpoint.dnsType,
-      ips: usesResolverIps ? [endpoint.host] : const [],
-      bootstraps: server.bootstrapIps,
-      serverHost: endpoint.host,
-      serverPath: endpoint.path.isEmpty ? null : endpoint.path,
+      resolver,
+      resolver.protocol!,
     );
   }
 
-  List<Map<String, dynamic>> _privateServers() {
+  List<Resolver> _privateServers() {
     final state = AppScope.read(context);
     final worker = state.worker;
     final uuid = state.workerUuid;
@@ -398,13 +308,7 @@ class _DnsPageState extends State<DnsPage> {
     ];
     return [
       for (final (name, domain) in domains)
-        {
-          'name': name,
-          'desc': 'Malware',
-          'host': domain,
-          'ips': <String>[],
-          'address': 'https://$domain/$uuid',
-        },
+        Resolver.doh(domain, path: '/$uuid', name: name, desc: 'Malware'),
     ];
   }
 
@@ -414,7 +318,7 @@ class _DnsPageState extends State<DnsPage> {
     }
     final servers = _privateServers();
     for (final server in servers) {
-      _selectedServers[server['address']!] = true;
+      _selectedServers[server.address('doh')] = true;
     }
     return servers.isNotEmpty;
   }
@@ -489,13 +393,6 @@ class _DnsPageState extends State<DnsPage> {
         .toList();
     final privateServers = _privateServers();
 
-    if (_isLoading) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('DNS Servers')),
-        body: const Center(child: CircularProgressIndicator()),
-      );
-    }
-
     return Scaffold(
       appBar: AppBar(title: const Text('DNS Servers')),
       floatingActionButton: FloatingActionButton(
@@ -529,8 +426,14 @@ class _DnsPageState extends State<DnsPage> {
                     items: const [
                       DropdownMenuItem(value: 'udp', child: Text('UDP DNS')),
                       DropdownMenuItem(value: 'tcp', child: Text('TCP DNS')),
-                      DropdownMenuItem(value: 'doh', child: Text('DoH · DNS over HTTPS ')),
-                      DropdownMenuItem(value: 'doq', child: Text('DoQ · DNS over QUIC')),
+                      DropdownMenuItem(
+                        value: 'doh',
+                        child: Text('DoH · DNS over HTTPS '),
+                      ),
+                      DropdownMenuItem(
+                        value: 'doq',
+                        child: Text('DoQ · DNS over QUIC'),
+                      ),
                     ],
                     onChanged: (value) {
                       if (value != null) _saveDnsType(value);
@@ -553,28 +456,26 @@ class _DnsPageState extends State<DnsPage> {
               children: [
                 for (final server in privateServers)
                   _DnsServerTile(
-                    name: server['name']!,
-                    desc: server['desc']!,
-                    address: server['address']!,
-                    isSelected: _selectedServers[server['address']] ?? false,
+                    name: server.name,
+                    desc: server.desc,
+                    address: server.address('doh'),
+                    isSelected:
+                        _selectedServers[server.address('doh')] ?? false,
                     onToggle: (value) {
                       setState(() {
                         if (value) {
-                          _selectedServers[server['address']!] = true;
+                          _selectedServers[server.address('doh')] = true;
                         } else {
-                          _selectedServers.remove(server['address']);
+                          _selectedServers.remove(server.address('doh'));
                         }
                       });
                       _saveCustomServers();
                     },
-                    onTest: () => _testDnsServer(
-                      server['address']!,
-                      server['address']!,
-                      type: 'doh',
-                    ),
+                    onTest: () =>
+                        _testDnsServer(server.address('doh'), server, 'doh'),
                     onInfo: () =>
-                        _showAddress(server['name']!, server['address']!),
-                    testResult: _testResults[server['address']],
+                        _showAddress(server.name, server.address('doh')),
+                    testResult: _testResults[server.address('doh')],
                   ),
               ],
             ),
@@ -582,38 +483,32 @@ class _DnsPageState extends State<DnsPage> {
           const SectionHeader('Public Servers'),
           SettingsCard(
             children: [
-              for (final server in _dnsServers.where(
-                (s) => s[_selectedType] == true,
+              for (final server in publicResolvers.where(
+                (s) => s.supports(_selectedType),
               ))
                 _DnsServerTile(
-                  name: server['name'] ?? 'Unknown',
-                  address: _address(server),
-                  desc: server['desc'] ?? '',
-                  onInfo: () => _showAddress(
-                    server['name'] ?? 'DNS server',
-                    _publicInfoAddress(server),
-                  ),
+                  name: server.name,
+                  address: server.address(_selectedType),
+                  desc: server.desc,
+                  onInfo: () =>
+                      _showAddress(server.name, _publicInfoAddress(server)),
                   onToggle: (value) {
                     setState(() {
                       if (value) {
-                        _selectedServers[_address(server)] = true;
+                        _selectedServers[server.address(_selectedType)] = true;
                       } else {
-                        _selectedServers.remove(_address(server));
+                        _selectedServers.remove(server.address(_selectedType));
                       }
                     });
                     _saveCustomServers();
                   },
-                  isSelected: _selectedServers[_address(server)] ?? false,
+                  isSelected:
+                      _selectedServers[server.address(_selectedType)] ?? false,
                   testResult: _testResults[_publicServerKey(server)],
                   onTest: () => _testDnsServer(
                     _publicServerKey(server),
-                    _address(server),
-                    type: _selectedType,
-                    ips: (server['ips'] as List? ?? const []).cast<String>(),
-                    bootstraps: (server['bootstraps'] as List? ?? const [])
-                        .cast<String>(),
-                    serverHost: server['host'] as String?,
-                    serverPath: server['path'] as String?,
+                    server,
+                    _selectedType,
                   ),
                 ),
             ],
