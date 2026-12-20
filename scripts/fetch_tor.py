@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 from urllib.request import urlretrieve
 
-VERSION = "16.0.3"
+VERSION = "16.0.4"
 BASE = f"https://dist.torproject.org/torbrowser/{VERSION}"
 ROOT = Path(__file__).resolve().parent.parent
 
