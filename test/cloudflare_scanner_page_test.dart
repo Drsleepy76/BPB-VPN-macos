@@ -219,7 +219,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      if (protocol.isWarpLike) {
+      if (protocol.isMasque || protocol.isWarp) {
       }
       await tester.pumpWidget(
         AppScope(
@@ -350,9 +350,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Custom CIDRs'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('0 of 21 CIDRs selected'));
+    await tester.ensureVisible(find.text('0 of 10 CIDRs selected'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('0 of 21 CIDRs selected'));
+    await tester.tap(find.text('0 of 10 CIDRs selected'));
     await tester.pumpAndSettle();
     final firstTile = tester.widget<ListTile>(find.byType(ListTile).last);
     expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, false);
@@ -361,38 +361,38 @@ void main() {
       tester.getTopLeft(find.byType(Checkbox).first).dx,
       tester.getTopLeft(find.byType(TextField).last).dx - 11,
     );
-    await tester.enterText(find.byType(TextField).last, '162.159.198');
+    await tester.enterText(find.byType(TextField).last, '188.114.96');
     await tester.pumpAndSettle();
-    expect(find.text('162.159.198.0/24'), findsOneWidget);
-    await tester.tap(find.text('162.159.198.0/24'));
+    expect(find.text('188.114.96.0/24'), findsOneWidget);
+    await tester.tap(find.text('188.114.96.0/24'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '');
     await tester.pumpAndSettle();
     expect(
-      tester.getTopLeft(find.text('162.159.198.0/24')).dy,
+      tester.getTopLeft(find.text('188.114.96.0/24')).dy,
       lessThan(tester.getTopLeft(find.text('162.159.192.0/24')).dy),
     );
     await tester.tap(find.text('162.159.195.0/24'));
     await tester.pumpAndSettle();
     expect(
       tester.getTopLeft(find.text('162.159.195.0/24')).dy,
-      lessThan(tester.getTopLeft(find.text('162.159.198.0/24')).dy),
+      lessThan(tester.getTopLeft(find.text('188.114.96.0/24')).dy),
     );
     expect(
-      tester.getTopLeft(find.text('162.159.198.0/24')).dy,
+      tester.getTopLeft(find.text('188.114.96.0/24')).dy,
       lessThan(tester.getTopLeft(find.text('162.159.192.0/24')).dy),
     );
     await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
-    expect(find.text('2 of 21 CIDRs selected'), findsOneWidget);
+    expect(find.text('2 of 10 CIDRs selected'), findsOneWidget);
     await tester.tap(find.text('Custom CIDRs'));
     await tester.pumpAndSettle();
-    expect(find.text('2 of 21 CIDRs selected'), findsNothing);
+    expect(find.text('2 of 10 CIDRs selected'), findsNothing);
     await tester.tap(find.text('Custom CIDRs'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('2 of 21 CIDRs selected'));
+    await tester.ensureVisible(find.text('2 of 10 CIDRs selected'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('2 of 21 CIDRs selected'));
+    await tester.tap(find.text('2 of 10 CIDRs selected'));
     await tester.pumpAndSettle();
     expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, true);
     expect(
@@ -402,20 +402,20 @@ void main() {
     await tester.tap(find.text('162.159.195.0/24'));
     await tester.pumpAndSettle();
     expect(
-      tester.getTopLeft(find.text('162.159.198.0/24')).dy,
+      tester.getTopLeft(find.text('188.114.96.0/24')).dy,
       lessThan(tester.getTopLeft(find.text('162.159.195.0/24')).dy),
     );
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    expect(find.text('2 of 21 CIDRs selected'), findsOneWidget);
-    await tester.tap(find.text('2 of 21 CIDRs selected'));
+    expect(find.text('2 of 10 CIDRs selected'), findsOneWidget);
+    await tester.tap(find.text('2 of 10 CIDRs selected'));
     await tester.pumpAndSettle();
     expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, true);
     await tester.tap(find.text('162.159.195.0/24'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
-    expect(find.text('1 of 21 CIDRs selected'), findsOneWidget);
+    expect(find.text('1 of 10 CIDRs selected'), findsOneWidget);
   });
 
   testWidgets('selected CIDR remains visible after selecting from lower down', (
@@ -437,31 +437,31 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Custom CIDRs'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('0 of 21 CIDRs selected'));
+    await tester.ensureVisible(find.text('0 of 10 CIDRs selected'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('0 of 21 CIDRs selected'));
+    await tester.tap(find.text('0 of 10 CIDRs selected'));
     await tester.pumpAndSettle();
     final list = find.descendant(
       of: find.byType(AlertDialog),
       matching: find.byType(ListView),
     );
     await tester.scrollUntilVisible(
-      find.text('8.39.204.0/24'),
+      find.text('2606:4700:d1::/64'),
       200,
       scrollable: find.descendant(of: list, matching: find.byType(Scrollable)),
     );
-    await tester.ensureVisible(find.text('8.39.204.0/24'));
+    await tester.ensureVisible(find.text('2606:4700:d1::/64'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('8.39.204.0/24'));
+    await tester.tap(find.text('2606:4700:d1::/64'));
     await tester.pumpAndSettle();
-    expect(find.text('8.39.204.0/24').hitTestable(), findsOneWidget);
+    expect(find.text('2606:4700:d1::/64').hitTestable(), findsOneWidget);
     await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('1 of 21 CIDRs selected'));
+    await tester.ensureVisible(find.text('1 of 10 CIDRs selected'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('1 of 21 CIDRs selected'));
+    await tester.tap(find.text('1 of 10 CIDRs selected'));
     await tester.pumpAndSettle();
-    expect(find.text('8.39.204.0/24').hitTestable(), findsOneWidget);
+    expect(find.text('2606:4700:d1::/64').hitTestable(), findsOneWidget);
     expect(tester.widget<Checkbox>(find.byType(Checkbox).first).value, true);
   });
 }

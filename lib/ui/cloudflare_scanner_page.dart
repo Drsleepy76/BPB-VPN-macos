@@ -76,9 +76,7 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
       _selectedCidrs = {};
     });
     try {
-      final values = await ScannerAssets.loadCidrs(
-        warpLike: _protocol.isWarpLike,
-      );
+      final values = await ScannerAssets.loadCidrs(protocol: _protocol);
       if (!mounted) return;
       setState(() {
         _cidrs = values;
@@ -480,9 +478,7 @@ class _CloudflareScannerPageState extends State<CloudflareScannerPage> {
                   _DropdownSetting<int>(
                     label: 'Port',
                     value: _port,
-                    values: _protocol.isWarpLike
-                        ? ScannerAssets.warpPorts
-                        : XrayConfigBuilder.httpsPorts,
+                    values: ScannerAssets.getPorts(_protocol),
                     enabled: !_running,
                     onChanged: (value) => setState(() => _port = value),
                   ),
