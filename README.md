@@ -16,11 +16,11 @@ BPB brings highly customizable Cloudflare CDN connections, Psiphon, Tor, SSH and
 
 ## Get started
 
-1. Download the latest Android APK from [Releases](https://github.com/bia-pain-bache/BPB-VPN/releases/latest).
+1. Download the latest Android APK or Windows portable ZIP from [Releases](https://github.com/bia-pain-bache/BPB-VPN/releases/latest).
 2. Open BPB and follow the setup wizard. BPB guides deployment in the app.
 3. Choose a connection and connect. Psiphon, Tor and Serverless are available without adding a Cloudflare account.
 
-Use the **universal APK** if you are unsure which download to choose. Release notes and checksums are included with each release.
+Use the **universal APK** if you are unsure which download to choose for Android. Release notes and checksums are included with each release.
 
 ## Customize when you need to
 
@@ -36,8 +36,16 @@ These are options to experiment with no guarantee. The best settings vary by ISP
 
 ## Platform
 
-The VPN is only supported on **Android** for now. Other platform builds will be released one by one.
+The VPN is only supported on **Android** and **Windows** for now. Other platform builds will be released one by one.
 
 ## Open source
 
 BPB is licensed under the [GNU GPL v3.0](LICENSE). See [release notes](RELEASE_NOTES.md) for recent changes and [Issues](https://github.com/bia-pain-bache/BPB-VPN/issues) to report technical bugs or misconfigurations.
+
+## Third-party components
+
+BPB bundles or builds on the following projects with some, each under its own license:
+
+- [Tor Expert Bundle](https://www.torproject.org/download/tor/) ([BSD 3-Clause](https://gitlab.torproject.org/tpo/core/tor/-/blob/main/LICENSE)) and its bundled pluggable transports
+- [Psiphon tunnel core](https://github.com/Psiphon-Labs/psiphon-tunnel-core) ([GNU GPL v3.0](https://github.com/Psiphon-Labs/psiphon-tunnel-core/blob/master/LICENSE))
+- [Xray-core](https://github.com/XTLS/Xray-core) ([MPL 2.0](https://github.com/XTLS/Xray-core/blob/main/LICENSE))
