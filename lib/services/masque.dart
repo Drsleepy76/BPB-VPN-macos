@@ -21,13 +21,27 @@ class MasqueAccount {
   final String ipv4;
   final String ipv6;
 
-  const MasqueAccount({required this.privateKey, required this.publicKey, required this.ipv4, required this.ipv6});
+  const MasqueAccount({
+    required this.privateKey,
+    required this.publicKey,
+    required this.ipv4,
+    required this.ipv6,
+  });
 
-  Map<String, dynamic> toJson() => {'privateKey': privateKey, 'publicKey': publicKey, 'ipv4': ipv4, 'ipv6': ipv6};
+  Map<String, dynamic> toJson() => {
+    'privateKey': privateKey,
+    'publicKey': publicKey,
+    'ipv4': ipv4,
+    'ipv6': ipv6,
+  };
 
   /// [key] as plain base64: a PEM block's body, or [key] as it is.
   static String base64Key(String key) => key.contains('-----BEGIN')
-      ? key.split('\n').where((l) => !l.startsWith('-----')).map((l) => l.trim()).join()
+      ? key
+            .split('\n')
+            .where((l) => !l.startsWith('-----'))
+            .map((l) => l.trim())
+            .join()
       : key.trim();
 
   static MasqueAccount? fromJson(Map<String, dynamic> json) {
@@ -38,7 +52,9 @@ class MasqueAccount {
       ipv4: '${json['ipv4'] ?? ''}',
       ipv6: '${json['ipv6'] ?? ''}',
     );
-    return [a.privateKey, a.publicKey, a.ipv4, a.ipv6].any((s) => s.isEmpty) ? null : a;
+    return [a.privateKey, a.publicKey, a.ipv4, a.ipv6].any((s) => s.isEmpty)
+        ? null
+        : a;
   }
 }
 
@@ -91,7 +107,10 @@ class MasqueRegistrar {
           'fcm_token': '',
           'tos': DateTime.now().toUtc().toIso8601String(),
           'model': 'PC',
-          'serial_number': List.generate(16, (_) => random.nextInt(16).toRadixString(16)).join(),
+          'serial_number': List.generate(
+            16,
+            (_) => random.nextInt(16).toRadixString(16),
+          ).join(),
           'os_version': '',
           'key_type': 'curve25519',
           'tunnel_type': 'wireguard',
@@ -103,8 +122,15 @@ class MasqueRegistrar {
     final enrolled = await _call(
       () => client.patch(
         Uri.parse('$_api/${registration['id']}'),
-        headers: {..._headers, 'Authorization': 'Bearer ${registration['token']}'},
-        body: jsonEncode({'key': base64.encode(keys.spki), 'key_type': 'secp256r1', 'tunnel_type': 'masque'}),
+        headers: {
+          ..._headers,
+          'Authorization': 'Bearer ${registration['token']}',
+        },
+        body: jsonEncode({
+          'key': base64.encode(keys.spki),
+          'key_type': 'secp256r1',
+          'tunnel_type': 'masque',
+        }),
       ),
     );
     try {
@@ -123,14 +149,23 @@ class MasqueRegistrar {
     }
   }
 
-  Future<Map<String, dynamic>> _call(Future<http.Response> Function() send) async {
+  Future<Map<String, dynamic>> _call(
+    Future<http.Response> Function() send,
+  ) async {
     final http.Response res;
     try {
       res = await send().timeout(const Duration(seconds: 30));
     } catch (e) {
-      throw MasqueException('Could not reach Cloudflare WARP: $e', network: true);
+      throw MasqueException(
+        'Could not reach Cloudflare WARP: $e',
+        network: true,
+      );
     }
-    if (res.statusCode != 200) throw MasqueException('MASQUE registration failed (HTTP ${res.statusCode})');
+    if (res.statusCode != 200) {
+      throw MasqueException(
+        'MASQUE registration failed (HTTP ${res.statusCode})',
+      );
+    }
     try {
       return jsonDecode(res.body) as Map<String, dynamic>;
     } catch (_) {
@@ -143,7 +178,8 @@ class MasqueRegistrar {
   /// is WireGuard's (engage.cloudflareclient.com:2408), so it's left out.
   static List<String> offeredEndpoints(Object? endpoint) {
     if (endpoint is! Map) return const [];
-    final ports = (endpoint['ports'] as List?)?.whereType<int>().toList() ?? const [443];
+    final ports =
+        (endpoint['ports'] as List?)?.whereType<int>().toList() ?? const [443];
     // "162.159.198.2:0" / "[2606:4700:103::2]:0": the port is left to the client.
     String? address(Object? v) {
       final s = v is String ? v : null;
@@ -152,7 +188,10 @@ class MasqueRegistrar {
     }
 
     return [
-      for (final ip in [address(endpoint['v4']), address(endpoint['v6'])].nonNulls)
+      for (final ip in [
+        address(endpoint['v4']),
+        address(endpoint['v6']),
+      ].nonNulls)
         for (final port in ports) '$ip:$port',
     ];
   }

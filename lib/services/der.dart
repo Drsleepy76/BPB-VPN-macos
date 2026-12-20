@@ -21,9 +21,11 @@ abstract final class Der {
     return [tag, ...lengthBytes, ...value];
   }
 
-  static List<int> seq(List<List<int>> items) => tlv(0x30, [for (final i in items) ...i]);
+  static List<int> seq(List<List<int>> items) =>
+      tlv(0x30, [for (final i in items) ...i]);
 
-  static List<int> set(List<List<int>> items) => tlv(0x31, [for (final i in items) ...i]);
+  static List<int> set(List<List<int>> items) =>
+      tlv(0x31, [for (final i in items) ...i]);
 
   static List<int> boolean(bool v) => tlv(0x01, [v ? 0xff : 0x00]);
 
@@ -45,7 +47,8 @@ abstract final class Der {
 
   /// [v] as exactly [length] big-endian bytes.
   static List<int> unsigned(BigInt v, int length) => [
-    for (var i = length - 1; i >= 0; i--) ((v >> (8 * i)) & BigInt.from(0xff)).toInt(),
+    for (var i = length - 1; i >= 0; i--)
+      ((v >> (8 * i)) & BigInt.from(0xff)).toInt(),
   ];
 
   static List<int> oid(String dotted) {
@@ -63,13 +66,17 @@ abstract final class Der {
 
   static List<int> utcTime(DateTime t) {
     String two(int n) => n.toString().padLeft(2, '0');
-    final s = '${two(t.year % 100)}${two(t.month)}${two(t.day)}${two(t.hour)}${two(t.minute)}${two(t.second)}Z';
+    final s =
+        '${two(t.year % 100)}${two(t.month)}${two(t.day)}${two(t.hour)}${two(t.minute)}${two(t.second)}Z';
     return tlv(0x17, ascii.encode(s));
   }
 
   static String pem(String label, List<int> der) {
     final b64 = base64.encode(der);
-    final lines = [for (var i = 0; i < b64.length; i += 64) b64.substring(i, min(i + 64, b64.length))];
+    final lines = [
+      for (var i = 0; i < b64.length; i += 64)
+        b64.substring(i, min(i + 64, b64.length)),
+    ];
     return '-----BEGIN $label-----\n${lines.join('\n')}\n-----END $label-----\n';
   }
 }
@@ -88,7 +95,10 @@ class P256KeyPair {
   static P256KeyPair generate([SecureRandom? random]) {
     final pair =
         (ECKeyGenerator()..init(
-              ParametersWithRandom(ECKeyGeneratorParameters(ECDomainParameters('secp256r1')), random ?? secureRandom()),
+              ParametersWithRandom(
+                ECKeyGeneratorParameters(ECDomainParameters('secp256r1')),
+                random ?? secureRandom(),
+              ),
             ))
             .generateKeyPair();
     return P256KeyPair._(pair.privateKey, pair.publicKey.Q!.getEncoded(false));
@@ -96,7 +106,11 @@ class P256KeyPair {
 
   static SecureRandom secureRandom() {
     final seed = Random.secure();
-    return FortunaRandom()..seed(KeyParameter(Uint8List.fromList([for (var i = 0; i < 32; i++) seed.nextInt(256)])));
+    return FortunaRandom()..seed(
+      KeyParameter(
+        Uint8List.fromList([for (var i = 0; i < 32; i++) seed.nextInt(256)]),
+      ),
+    );
   }
 
   /// The private key, SEC 1 ("EC PRIVATE KEY").

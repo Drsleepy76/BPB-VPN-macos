@@ -7,7 +7,8 @@ import 'prefs.dart';
 
 const String _usdtBep20Address = '0xbdf15d41C56f861f25b2b11C835bd45dfD5b792F';
 const String _usdtTrc20Address = 'TSEi338sydN11xh8E7ZLPUL5qc8sQtt8G4';
-const String _usdtTonAddress = 'UQCHVokmmzsShpLL3FEUuLcnb9Bb6IKXWwEhJcfpr50EqMUa';
+const String _usdtTonAddress =
+    'UQCHVokmmzsShpLL3FEUuLcnb9Bb6IKXWwEhJcfpr50EqMUa';
 
 class DonationPage extends StatelessWidget {
   const DonationPage({
@@ -39,11 +40,7 @@ class DonationPage extends StatelessWidget {
               network: 'TRC-20',
               address: trc20Address,
             ),
-            _DonationTile(
-              name: 'Tether',
-              network: 'TON',
-              address: tonAddress,
-            ),
+            _DonationTile(name: 'Tether', network: 'TON', address: tonAddress),
           ],
         ),
       ],

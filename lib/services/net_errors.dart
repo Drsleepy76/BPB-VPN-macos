@@ -17,7 +17,10 @@ bool isNetworkError(Object e) => switch (e) {
   NetworkStateError() => true,
   WarpException(:final network) => network,
   MasqueException(:final network) => network,
-  SocketException() || TimeoutException() || HandshakeException() || TlsException() => true,
+  SocketException() ||
+  TimeoutException() ||
+  HandshakeException() ||
+  TlsException() => true,
   HttpException() || http.ClientException() => true,
   _ => false,
 };

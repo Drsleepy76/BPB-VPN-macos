@@ -336,29 +336,32 @@ void main() {
     },
   );
 
-  test('Windows VPN routes the app process direct before the other rules', () async {
-    final config = await XrayConfigBuilder(
-      const Profile(),
-      const DeviceSettings(appMode: AppMode.vpn),
-      isWindows: true,
-      worker: worker,
-      uuid: uuid,
-      resolver: fakeResolve,
-    ).build(ConnectionMode.worker);
-    final rules = config.config['routing']['rules'] as List;
-    final first = rules.first as Map;
-    expect(first['inboundTag'], ['tun-in']);
-    expect(first['outboundTag'], 'direct');
-    final process = first['process'] as List;
-    expect(process, hasLength(1));
-    expect(process.single, endsWith('/'));
-    expect(rules[1], {
-      'inboundTag': ['tun-in', 'mixed-in'],
-      'port': 53,
-      'outboundTag': 'dns-out',
-    });
-    expect(rules.where((r) => (r as Map).containsKey('process')).length, 1);
-  });
+  test(
+    'Windows VPN routes the app process direct before the other rules',
+    () async {
+      final config = await XrayConfigBuilder(
+        const Profile(),
+        const DeviceSettings(appMode: AppMode.vpn),
+        isWindows: true,
+        worker: worker,
+        uuid: uuid,
+        resolver: fakeResolve,
+      ).build(ConnectionMode.worker);
+      final rules = config.config['routing']['rules'] as List;
+      final first = rules.first as Map;
+      expect(first['inboundTag'], ['tun-in']);
+      expect(first['outboundTag'], 'direct');
+      final process = first['process'] as List;
+      expect(process, hasLength(1));
+      expect(process.single, endsWith('/'));
+      expect(rules[1], {
+        'inboundTag': ['tun-in', 'mixed-in'],
+        'port': 53,
+        'outboundTag': 'dns-out',
+      });
+      expect(rules.where((r) => (r as Map).containsKey('process')).length, 1);
+    },
+  );
 
   test('Windows proxy mode has no app process routing rule', () async {
     final config = await XrayConfigBuilder(
@@ -374,24 +377,27 @@ void main() {
     expect(rules.first['inboundTag'], ['mixed-in']);
   });
 
-  test('Windows Domain Fronting with an exit has one app process rule first', () async {
-    final config = await XrayConfigBuilder(
-      const Profile(),
-      const DeviceSettings(
-        appMode: AppMode.vpn,
-        serverlessMode: 'domainFronting',
-        exitNode: ExitNode.psiphon,
-      ),
-      isWindows: true,
-      resolver: fakeResolve,
-    ).build(ConnectionMode.serverless);
-    final rules = config.config['routing']['rules'] as List;
-    final first = rules.first as Map;
-    expect(first['inboundTag'], ['tun-in']);
-    expect(first['outboundTag'], 'direct');
-    expect(first['process'], hasLength(1));
-    expect(rules.where((r) => (r as Map).containsKey('process')).length, 1);
-  });
+  test(
+    'Windows Domain Fronting with an exit has one app process rule first',
+    () async {
+      final config = await XrayConfigBuilder(
+        const Profile(),
+        const DeviceSettings(
+          appMode: AppMode.vpn,
+          serverlessMode: 'domainFronting',
+          exitNode: ExitNode.psiphon,
+        ),
+        isWindows: true,
+        resolver: fakeResolve,
+      ).build(ConnectionMode.serverless);
+      final rules = config.config['routing']['rules'] as List;
+      final first = rules.first as Map;
+      expect(first['inboundTag'], ['tun-in']);
+      expect(first['outboundTag'], 'direct');
+      expect(first['process'], hasLength(1));
+      expect(rules.where((r) => (r as Map).containsKey('process')).length, 1);
+    },
+  );
 
   test('routing strategy defaults to AsIs with matching catch-all rules', () async {
     final configs = [
@@ -1661,10 +1667,7 @@ void main() {
       expect(identical(bypass, sanction), isFalse);
       expect(
         bypass['domain'],
-        containsAll([
-          'geosite:cn',
-          'domain:example.ir',
-        ]),
+        containsAll(['geosite:cn', 'domain:example.ir']),
       );
       expect(sanction['outboundTag'], 'direct-sanction');
       final block = rules.firstWhere(

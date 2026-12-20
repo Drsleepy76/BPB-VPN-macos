@@ -53,11 +53,11 @@ class XrayContext {
   ServerlessSettings get serverless => profile.serverless;
 
   bool get isVpnMode => device.appMode == AppMode.vpn;
-  
+
   bool get isSlDns =>
       mode == ConnectionMode.serverless &&
       serverlessModeOf(device) == ServerlessMode.dns;
-  
+
   bool get hasFakeSniResolver => serverless.dnsSettings.fakeSniServers;
 
   bool get isSlPacket =>

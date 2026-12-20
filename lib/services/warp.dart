@@ -21,7 +21,12 @@ class WarpAccount {
   /// WireGuard's 3 "reserved" bytes (decoded from WARP's client_id).
   final List<int> reserved;
 
-  const WarpAccount({required this.privateKey, required this.publicKey, required this.ipv6, required this.reserved});
+  const WarpAccount({
+    required this.privateKey,
+    required this.publicKey,
+    required this.ipv6,
+    required this.reserved,
+  });
 
   Map<String, dynamic> toJson() => {
     'privateKey': privateKey,
@@ -40,7 +45,9 @@ class WarpAccount {
           ? reserved.whereType<num>().map((e) => e.toInt()).toList()
           : const [0, 0, 0],
     );
-    return a.privateKey.isEmpty || a.publicKey.isEmpty || a.ipv6.isEmpty ? null : a;
+    return a.privateKey.isEmpty || a.publicKey.isEmpty || a.ipv6.isEmpty
+        ? null
+        : a;
   }
 
   /// WARP's base64 client_id as WireGuard reserved bytes, like BPB's base64ToDecimal.
@@ -92,7 +99,10 @@ class WarpRegistrar {
       res = await client
           .post(
             Uri.parse(_endpoint),
-            headers: {'User-Agent': 'insomnia/13.0.2', 'Content-Type': 'application/json'},
+            headers: {
+              'User-Agent': 'insomnia/13.0.2',
+              'Content-Type': 'application/json',
+            },
             body: jsonEncode({
               'install_id': '',
               'fcm_token': '',
@@ -112,7 +122,9 @@ class WarpRegistrar {
       throw WarpException('WARP registration failed (HTTP ${res.statusCode})');
     }
     try {
-      final config = (jsonDecode(res.body) as Map<String, dynamic>)['config'] as Map<String, dynamic>;
+      final config =
+          (jsonDecode(res.body) as Map<String, dynamic>)['config']
+              as Map<String, dynamic>;
       final interface = config['interface'] as Map<String, dynamic>;
       final peer = (config['peers'] as List).first as Map<String, dynamic>;
       final account = WarpAccount(
@@ -132,7 +144,8 @@ class WarpRegistrar {
   /// (engage.cloudflareclient.com:2408) is left out: only the addresses are used.
   static List<String> offeredEndpoints(Object? endpoint) {
     if (endpoint is! Map) return const [];
-    final ports = (endpoint['ports'] as List?)?.whereType<int>().toList() ?? const [2408];
+    final ports =
+        (endpoint['ports'] as List?)?.whereType<int>().toList() ?? const [2408];
     // "162.159.192.4:0" / "[2606:4700:d0::a29f:c004]:0": the port is left to the client.
     String? address(Object? v) {
       final s = v is String ? v : null;
@@ -141,7 +154,10 @@ class WarpRegistrar {
     }
 
     return [
-      for (final ip in [address(endpoint['v4']), address(endpoint['v6'])].nonNulls)
+      for (final ip in [
+        address(endpoint['v4']),
+        address(endpoint['v6']),
+      ].nonNulls)
         for (final port in ports) '$ip:$port',
     ];
   }
@@ -156,13 +172,19 @@ class X25519KeyPair {
 
   factory X25519KeyPair.generate([Random? random]) {
     final rnd = random ?? Random.secure();
-    final private = Uint8List.fromList(List.generate(32, (_) => rnd.nextInt(256)));
+    final private = Uint8List.fromList(
+      List.generate(32, (_) => rnd.nextInt(256)),
+    );
     _clamp(private);
-    return X25519KeyPair(base64.encode(private), base64.encode(x25519Base(private)));
+    return X25519KeyPair(
+      base64.encode(private),
+      base64.encode(x25519Base(private)),
+    );
   }
 
   /// Public key for a base64 private key.
-  static String publicKeyOf(String privateKey) => base64.encode(x25519Base(base64.decode(privateKey)));
+  static String publicKeyOf(String privateKey) =>
+      base64.encode(x25519Base(base64.decode(privateKey)));
 
   static void _clamp(Uint8List k) {
     k[0] &= 248;
@@ -174,7 +196,8 @@ class X25519KeyPair {
   static final _a24 = BigInt.from(121665);
 
   /// scalar * basepoint(9).
-  static Uint8List x25519Base(List<int> scalar) => x25519(scalar, [9, ...List.filled(31, 0)]);
+  static Uint8List x25519Base(List<int> scalar) =>
+      x25519(scalar, [9, ...List.filled(31, 0)]);
 
   static Uint8List x25519(List<int> scalar, List<int> uBytes) {
     final k = Uint8List.fromList(scalar);

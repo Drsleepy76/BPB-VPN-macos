@@ -15,7 +15,8 @@ class GeoAssetsException implements Exception {
 /// Each comes with its release's SHA-256 (`<file>.sha256sum`), which the app checks before
 /// replacing the current files (VpnChannel.saveGeoAssets).
 class GeoAssetsDownloader {
-  static const _base = 'https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download';
+  static const _base =
+      'https://github.com/Chocolate4U/Iran-v2ray-rules/releases/latest/download';
   static const files = ['geoip.dat', 'geosite.dat'];
 
   final http.Client client;
@@ -34,18 +35,28 @@ class GeoAssetsDownloader {
   Future<Uint8List> _get(String url) async {
     final http.Response res;
     try {
-      res = await client.get(Uri.parse(url)).timeout(const Duration(minutes: 3));
+      res = await client
+          .get(Uri.parse(url))
+          .timeout(const Duration(minutes: 3));
     } catch (e) {
       throw GeoAssetsException("Can't reach GitHub: $e");
     }
-    if (res.statusCode != 200) throw GeoAssetsException('GitHub answered HTTP ${res.statusCode}');
+    if (res.statusCode != 200) {
+      throw GeoAssetsException('GitHub answered HTTP ${res.statusCode}');
+    }
     return res.bodyBytes;
   }
 
   /// The hash in a sha256sum line (`<hex>  <file>`).
   static String _hash(Uint8List sum, String name) {
-    final hash = String.fromCharCodes(sum).trim().split(RegExp(r'\s+')).first.toLowerCase();
-    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(hash)) throw GeoAssetsException('Unexpected checksum for $name');
+    final hash = String.fromCharCodes(sum)
+        .trim()
+        .split(RegExp(r'\s+'))
+        .first
+        .toLowerCase();
+    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(hash)) {
+      throw GeoAssetsException('Unexpected checksum for $name');
+    }
     return hash;
   }
 }

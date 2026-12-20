@@ -25,7 +25,9 @@ class MitmCa {
     final random = P256KeyPair.secureRandom();
     final keys = P256KeyPair.generate(random);
 
-    final from = (now ?? DateTime.now()).toUtc().subtract(const Duration(hours: 1));
+    final from = (now ?? DateTime.now()).toUtc().subtract(
+      const Duration(hours: 1),
+    );
     final name = Der.seq([
       Der.set([
         Der.seq([Der.oid('2.5.4.3'), Der.utf8String(_name)]),
@@ -38,7 +40,10 @@ class MitmCa {
       Der.integer(_serial(random)),
       ecdsaWithSha256,
       name,
-      Der.seq([Der.utcTime(from), Der.utcTime(from.add(const Duration(days: 365 * 20)))]),
+      Der.seq([
+        Der.utcTime(from),
+        Der.utcTime(from.add(const Duration(days: 365 * 20))),
+      ]),
       name,
       keys.spki,
       Der.tlv(
@@ -64,14 +69,20 @@ class MitmCa {
 
     final signer = ECDSASigner(SHA256Digest(), HMac(SHA256Digest(), 64))
       ..init(true, PrivateKeyParameter<ECPrivateKey>(keys.privateKey));
-    final signature = signer.generateSignature(Uint8List.fromList(tbs)) as ECSignature;
+    final signature =
+        signer.generateSignature(Uint8List.fromList(tbs)) as ECSignature;
     final cert = Der.seq([
       tbs,
       ecdsaWithSha256,
-      Der.bitString(Der.seq([Der.integer(signature.r), Der.integer(signature.s)])),
+      Der.bitString(
+        Der.seq([Der.integer(signature.r), Der.integer(signature.s)]),
+      ),
     ]);
 
-    return MitmCa(Der.pem('CERTIFICATE', cert), Der.pem('EC PRIVATE KEY', keys.sec1));
+    return MitmCa(
+      Der.pem('CERTIFICATE', cert),
+      Der.pem('EC PRIVATE KEY', keys.sec1),
+    );
   }
 
   /// 127 random bits: positive, like Go's serials.

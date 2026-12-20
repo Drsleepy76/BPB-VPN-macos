@@ -5,23 +5,20 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   Widget wrap(Widget child) => Directionality(
-        textDirection: TextDirection.ltr,
-        child: Center(child: child),
-      );
+    textDirection: TextDirection.ltr,
+    child: Center(child: child),
+  );
 
-  testWidgets('country flags use the shared country_flags renderer',
-      (tester) async {
-    await tester.pumpWidget(
-      wrap(const CountryFlag(countryCode: 'US')),
-    );
+  testWidgets('country flags use the shared country_flags renderer', (
+    tester,
+  ) async {
+    await tester.pumpWidget(wrap(const CountryFlag(countryCode: 'US')));
 
     expect(find.byType(cf.CountryFlag), findsOneWidget);
   });
 
   testWidgets('accepts lowercase country codes', (tester) async {
-    await tester.pumpWidget(
-      wrap(const CountryFlag(countryCode: 'us')),
-    );
+    await tester.pumpWidget(wrap(const CountryFlag(countryCode: 'us')));
 
     expect(find.byType(cf.CountryFlag), findsOneWidget);
     expect(tester.takeException(), isNull);

@@ -69,7 +69,13 @@ void main() {
     );
     expect(
       denied.workerUsage('acc', 'edge'),
-      throwsA(isA<CloudflareException>().having((e) => e.message, 'message', contains('not authorized'))),
+      throwsA(
+        isA<CloudflareException>().having(
+          (e) => e.message,
+          'message',
+          contains('not authorized'),
+        ),
+      ),
     );
   });
 }

@@ -8,8 +8,9 @@ class CoreException implements Exception {
   const CoreException(this.message, {this.method});
 
   @override
-  String toString() =>
-      method == null ? 'CoreException: $message' : 'CoreException($method): $message';
+  String toString() => method == null
+      ? 'CoreException: $message'
+      : 'CoreException($method): $message';
 }
 
 /// Pluggable transport for sending requests to the BPB core (`core/api`).
@@ -36,19 +37,12 @@ String encodeCoreRequest(
   String method, [
   Map<String, dynamic>? params,
 ]) {
-  return jsonEncode({
-    'id': id,
-    'method': method,
-    'params': ?params,
-  });
+  return jsonEncode({'id': id, 'method': method, 'params': ?params});
 }
 
 /// Decodes a `core/api` JSON response and extracts its `data` map or throws
 /// [CoreException].
-Map<String, dynamic> decodeCoreResponse(
-  String raw, {
-  String? method,
-}) {
+Map<String, dynamic> decodeCoreResponse(String raw, {String? method}) {
   final decoded = jsonDecode(raw);
   if (decoded is! Map) {
     throw CoreException('Invalid response from core.', method: method);

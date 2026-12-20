@@ -24,7 +24,13 @@ class ChainProxiesPage extends StatelessWidget {
       final chains = parseChainProxies(text, fileName: fileName);
       AppScope.read(context).addChains(chains);
       messenger.showSnackBar(
-        SnackBar(content: Text(chains.length == 1 ? 'Added ${chains.single.name}' : 'Added ${chains.length} configs')),
+        SnackBar(
+          content: Text(
+            chains.length == 1
+                ? 'Added ${chains.single.name}'
+                : 'Added ${chains.length} configs',
+          ),
+        ),
       );
     } on FormatException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(e.message)));
@@ -69,18 +75,24 @@ class ChainProxiesPage extends StatelessWidget {
         case 'clipboard':
           text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
         case 'qr':
-          text = await navigator.push<String>(MaterialPageRoute(builder: (_) => const _QrScanPage()));
+          text = await navigator.push<String>(
+            MaterialPageRoute(builder: (_) => const _QrScanPage()),
+          );
         default:
           final file = await VpnChannel.pickFile();
           text = file?.content;
           fileName = file?.name;
       }
     } on PlatformException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text("Couldn't read the file: ${e.message}")));
+      messenger.showSnackBar(
+        SnackBar(content: Text("Couldn't read the file: ${e.message}")),
+      );
       return;
     }
     if (source == 'clipboard' && (text == null || text.trim().isEmpty)) {
-      messenger.showSnackBar(const SnackBar(content: Text('The clipboard is empty')));
+      messenger.showSnackBar(
+        const SnackBar(content: Text('The clipboard is empty')),
+      );
       return;
     }
     if (context.mounted) _import(context, text, fileName: fileName);
@@ -106,7 +118,9 @@ class ChainProxiesPage extends StatelessWidget {
             child: Text(
               'Traffic exits through the chain proxy when Chain proxy is selected as the exit node.\n'
               'WireGuard and Hysteria protocols work over WARP and MASQUE only.',
-              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
           // A card per config.
@@ -139,7 +153,8 @@ class _ChainTile extends StatelessWidget {
 
   void _copy(BuildContext context) {
     Clipboard.setData(ClipboardData(text: chain.link));
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Link copied')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('Link copied')));
   }
 
   void _showQr(BuildContext context) {
@@ -186,7 +201,12 @@ class _ChainTile extends StatelessWidget {
             ),
           ),
         ),
-        actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close'))],
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
+        ],
       ),
     );
   }
@@ -198,12 +218,20 @@ class _ChainTile extends StatelessWidget {
         title: const Text('Delete config?'),
         content: Text('${chain.name} will be removed from the chain proxies.'),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.of(context).pop(true), child: const Text('Delete')),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete'),
+          ),
         ],
       ),
     );
-    if (ok == true && context.mounted) AppScope.read(context).deleteChain(chain);
+    if (ok == true && context.mounted) {
+      AppScope.read(context).deleteChain(chain);
+    }
   }
 
   @override
@@ -218,12 +246,18 @@ class _ChainTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(chain.name, style: theme.textTheme.titleMedium, overflow: TextOverflow.ellipsis),
+                Text(
+                  chain.name,
+                  style: theme.textTheme.titleMedium,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 const SizedBox(height: 2),
                 Text(
                   info?.address ?? 'Invalid link',
                   style: theme.textTheme.bodyMedium?.copyWith(
-                    color: info == null ? theme.colorScheme.error : theme.colorScheme.onSurfaceVariant,
+                    color: info == null
+                        ? theme.colorScheme.error
+                        : theme.colorScheme.onSurfaceVariant,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -232,7 +266,9 @@ class _ChainTile extends StatelessWidget {
                   Wrap(
                     spacing: 4,
                     runSpacing: 4,
-                    children: [for (final tag in info.tags) ChipMenu.badge(context, tag)],
+                    children: [
+                      for (final tag in info.tags) ChipMenu.badge(context, tag),
+                    ],
                   ),
                 ],
               ],
@@ -271,7 +307,9 @@ class _QrScanPage extends StatefulWidget {
 }
 
 class _QrScanPageState extends State<_QrScanPage> {
-  final _controller = MobileScannerController(formats: const [BarcodeFormat.qrCode]);
+  final _controller = MobileScannerController(
+    formats: const [BarcodeFormat.qrCode],
+  );
   bool _done = false;
 
   @override
@@ -286,7 +324,10 @@ class _QrScanPageState extends State<_QrScanPage> {
     body: MobileScanner(
       controller: _controller,
       onDetect: (capture) {
-        final text = capture.barcodes.map((b) => b.rawValue).nonNulls.firstOrNull;
+        final text = capture.barcodes
+            .map((b) => b.rawValue)
+            .nonNulls
+            .firstOrNull;
         if (_done || text == null) return;
         _done = true;
         Navigator.of(context).pop(text);

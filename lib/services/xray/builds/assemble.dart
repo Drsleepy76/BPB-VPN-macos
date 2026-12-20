@@ -125,9 +125,7 @@ List<inbound.Inbound> localInbounds(
             : sniffing,
         gateway: ctx.isWindows ? const ['10.0.0.1/16'] : const [],
         dns: ctx.isWindows ? const ['1.1.1.1'] : const [],
-        autoSystemRoutingTable: ctx.isWindows
-            ? const ['0.0.0.0/0']
-            : const [],
+        autoSystemRoutingTable: ctx.isWindows ? const ['0.0.0.0/0'] : const [],
         autoSystemWfpBlockLeak: ctx.isWindows
             ? const ['allexceptlan']
             : const [],

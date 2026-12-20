@@ -21,6 +21,7 @@ class _CoreProcess extends Fake implements Process {
   Map<String, dynamic>? initParams;
   Map<String, dynamic>? startParams;
   final vpnEvents = <Map<String, dynamic>>[];
+
   /// While set and not completed, `xray.myip` / `vpn.stop` are not answered.
   Completer<void>? myIpGate;
   Completer<void>? stopGate;
@@ -31,25 +32,28 @@ class _CoreProcess extends Fake implements Process {
     _input.stream
         .transform(utf8.decoder)
         .transform(const LineSplitter())
-        .listen((line) async {
-          final command = Map<String, dynamic>.from(jsonDecode(line) as Map);
-          commands.add(command);
-          final id = command['id'];
-          final method = command['method'] as String;
-          if (method == 'scanner.stop') scannerStopped = true;
-          if (method == 'events.poll' && controlledScanner) {
-            await Future<void>.delayed(const Duration(milliseconds: 10));
-          }
-          final response = await _reply(id, method, command['params']);
-          // Drop responses that finish after the fake process has closed.
-          if (!_output.isClosed) {
-            _output.add(utf8.encode('${jsonEncode(response)}\n'));
-          }
-        }, onDone: () {
-          _output.close();
-          _error.close();
-          if (!_exit.isCompleted) _exit.complete(0);
-        });
+        .listen(
+          (line) async {
+            final command = Map<String, dynamic>.from(jsonDecode(line) as Map);
+            commands.add(command);
+            final id = command['id'];
+            final method = command['method'] as String;
+            if (method == 'scanner.stop') scannerStopped = true;
+            if (method == 'events.poll' && controlledScanner) {
+              await Future<void>.delayed(const Duration(milliseconds: 10));
+            }
+            final response = await _reply(id, method, command['params']);
+            // Drop responses that finish after the fake process has closed.
+            if (!_output.isClosed) {
+              _output.add(utf8.encode('${jsonEncode(response)}\n'));
+            }
+          },
+          onDone: () {
+            _output.close();
+            _error.close();
+            if (!_exit.isCompleted) _exit.complete(0);
+          },
+        );
   }
 
   void pushVpn(Map<String, dynamic> event) {
@@ -88,7 +92,11 @@ class _CoreProcess extends Fake implements Process {
         }
         final events = List<Map<String, dynamic>>.from(vpnEvents);
         vpnEvents.clear();
-        return {'id': id, 'success': true, 'data': {'events': events}};
+        return {
+          'id': id,
+          'success': true,
+          'data': {'events': events},
+        };
       case 'xray.myip':
         await myIpGate?.future;
       case 'vpn.stop':
@@ -101,52 +109,57 @@ class _CoreProcess extends Fake implements Process {
     return _otherReply(id, method);
   }
 
-  Map<String, dynamic> _otherReply(Object? id, String method) => switch (method) {
-    'xray.delay' => {
-      'id': id,
-      'success': true,
-      'data': {'delay': 12},
-    },
-    'xray.traffic' => {
-      'id': id,
-      'success': true,
-      'data': {'proxyUp': 10, 'proxyDown': 20},
-    },
-    'ssh.hostKey' => {
-      'id': id,
-      'success': true,
-      'data': {'hostKey': 'SHA256:test'},
-    },
-    'geo.cidrs' => {
-      'id': id,
-      'success': true,
-      'data': {'cidrs': '192.0.2.0/24\n'},
-    },
-    'scanner.start' ||
-    'scanner.stop' ||
-    'scanner.pause' ||
-    'scanner.resume' => {'id': id, 'success': true, 'data': {}},
-    'events.poll' => {
-      'id': id,
-      'success': true,
-      'data': {
-        'event': (!controlledScanner || scannerStopped)
-            ? {
-                'type': scannerStopped ? 'stopped' : 'done',
-                'results': [
-                  {'ip': '192.0.2.1', 'httpMillis': 12.0},
-                ],
-              }
-            : null,
-      },
-    },
-    'xray.myip' => {
-      'id': id,
-      'success': true,
-      'data': {'ip': '127.0.0.1', 'country_code': 'US'},
-    },
-    _ => {'id': id, 'success': false, 'error': 'unexpected command: $method'},
-  };
+  Map<String, dynamic> _otherReply(Object? id, String method) =>
+      switch (method) {
+        'xray.delay' => {
+          'id': id,
+          'success': true,
+          'data': {'delay': 12},
+        },
+        'xray.traffic' => {
+          'id': id,
+          'success': true,
+          'data': {'proxyUp': 10, 'proxyDown': 20},
+        },
+        'ssh.hostKey' => {
+          'id': id,
+          'success': true,
+          'data': {'hostKey': 'SHA256:test'},
+        },
+        'geo.cidrs' => {
+          'id': id,
+          'success': true,
+          'data': {'cidrs': '192.0.2.0/24\n'},
+        },
+        'scanner.start' ||
+        'scanner.stop' ||
+        'scanner.pause' ||
+        'scanner.resume' => {'id': id, 'success': true, 'data': {}},
+        'events.poll' => {
+          'id': id,
+          'success': true,
+          'data': {
+            'event': (!controlledScanner || scannerStopped)
+                ? {
+                    'type': scannerStopped ? 'stopped' : 'done',
+                    'results': [
+                      {'ip': '192.0.2.1', 'httpMillis': 12.0},
+                    ],
+                  }
+                : null,
+          },
+        },
+        'xray.myip' => {
+          'id': id,
+          'success': true,
+          'data': {'ip': '127.0.0.1', 'country_code': 'US'},
+        },
+        _ => {
+          'id': id,
+          'success': false,
+          'error': 'unexpected command: $method',
+        },
+      };
 
   void stderrLine(String line) {
     // Drop stderr lines emitted after the fake process has closed.
@@ -247,12 +260,23 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     await core.stop();
 
-    expect(process.methods, containsAllInOrder(['core.init', 'vpn.start', 'vpn.stop']));
+    expect(
+      process.methods,
+      containsAllInOrder(['core.init', 'vpn.start', 'vpn.stop']),
+    );
     expect(process.initParams?['assetDir'], directory.path);
-    expect(process.initParams?['logDir'], '${directory.path}${Platform.pathSeparator}BPB VPN');
+    expect(
+      process.initParams?['logDir'],
+      '${directory.path}${Platform.pathSeparator}BPB VPN',
+    );
     expect(
       states,
-      containsAllInOrder(['connecting', 'connected', 'disconnecting', 'disconnected']),
+      containsAllInOrder([
+        'connecting',
+        'connected',
+        'disconnecting',
+        'disconnected',
+      ]),
     );
     await sub.cancel();
   });
@@ -270,7 +294,9 @@ void main() {
       return process;
     });
     final states = <String>[];
-    final subscription = core.events.listen((e) => states.add(e['state'] as String));
+    final subscription = core.events.listen(
+      (e) => states.add(e['state'] as String),
+    );
     await core.start(
       {'outbounds': []},
       proxyOnly: true,
@@ -284,8 +310,18 @@ void main() {
     process.pushVpn({'state': 'connected', 'connectedAt': 1});
     expect(await core.measureDelay(), 12);
     expect(await core.sshHostKey(), 'SHA256:test');
-    expect(await core.traffic(), (up: 10, down: 20, totalUp: 10, totalDown: 20));
-    expect(await core.traffic(), (up: 10, down: 20, totalUp: 20, totalDown: 40));
+    expect(await core.traffic(), (
+      up: 10,
+      down: 20,
+      totalUp: 10,
+      totalDown: 20,
+    ));
+    expect(await core.traffic(), (
+      up: 10,
+      down: 20,
+      totalUp: 20,
+      totalDown: 40,
+    ));
     expect((await core.myIp('https://example.test'))['ip'], '127.0.0.1');
     await core.stop();
     await Future<void>.delayed(Duration.zero);
@@ -375,14 +411,19 @@ void main() {
           launchCount++ == 0 ? vpn : scanner,
     );
     final states = <String>[];
-    final subscription = core.events.listen((e) => states.add(e['state'] as String));
+    final subscription = core.events.listen(
+      (e) => states.add(e['state'] as String),
+    );
     await core.start({}, proxyOnly: true, verify: false);
     vpn.pushVpn({'state': 'connected', 'connectedAt': 1});
     final result = core.scannerEvents.first;
     await core.startScanner({'protocol': 'vless'});
     await result;
     await Future<void>.delayed(Duration.zero);
-    expect(vpn.methods, containsAllInOrder(['core.init', 'vpn.start', 'vpn.stop']));
+    expect(
+      vpn.methods,
+      containsAllInOrder(['core.init', 'vpn.start', 'vpn.stop']),
+    );
     expect(
       states,
       containsAllInOrder(['connected', 'disconnecting', 'disconnected']),
@@ -393,7 +434,9 @@ void main() {
   test('stops the connection when the core dies unexpectedly', () async {
     final vpn = _CoreProcess();
     final core = coreWith(vpn);
-    final disconnected = core.events.firstWhere((e) => e['state'] == 'disconnected');
+    final disconnected = core.events.firstWhere(
+      (e) => e['state'] == 'disconnected',
+    );
     await core.start({}, proxyOnly: true, verify: false);
     vpn.kill();
     final event = await disconnected.timeout(const Duration(seconds: 2));
@@ -404,15 +447,25 @@ void main() {
   test('reads, sizes and clears the log files the core writes', () async {
     final vpn = _CoreProcess();
     final core = coreWith(vpn);
-    final config = {'log': {'loglevel': 'warning'}};
+    final config = {
+      'log': {'loglevel': 'warning'},
+    };
     await core.start(config, proxyOnly: true, verify: false);
-    expect(vpn.startParams!['config'], config);   // the app no longer changes the log section
+    expect(
+      vpn.startParams!['config'],
+      config,
+    ); // the app no longer changes the log section
     final logDir = WindowsLogs(directory.path).directoryPath;
-    await Directory(logDir).create(recursive: true);   // the real core creates it
-    await File('$logDir${Platform.pathSeparator}xray.log').writeAsString('core warning\n');
-    await File('$logDir${Platform.pathSeparator}tor.log').writeAsString('[warn] transport failed\n');
+    await Directory(logDir).create(recursive: true); // the real core creates it
+    await File('$logDir${Platform.pathSeparator}xray.log')
+        .writeAsString('core warning\n');
+    await File('$logDir${Platform.pathSeparator}tor.log')
+        .writeAsString('[warn] transport failed\n');
     expect((await core.readLog('xray')).text, contains('core warning'));
-    expect((await core.readLog('tor')).text, contains('[warn] transport failed'));
+    expect(
+      (await core.readLog('tor')).text,
+      contains('[warn] transport failed'),
+    );
     expect((await core.logSizes())['tor'], greaterThan(0));
     await core.clearLog();
     expect((await core.readLog('tor')).text, isEmpty);
@@ -424,29 +477,35 @@ void main() {
     final logs = WindowsLogs(directory.path);
     await logs.clear();
 
-
     await logs.clear();
-
 
     await expectLater(logs.readFrom('../other'), throwsArgumentError);
   });
 
-  test('rejects direct controlled cores in VPN mode before launching the core', () async {
-    var launched = false;
-    final core = WindowsCore.forTesting(directory.path, (
-      executable,
-      args, {
-      workingDirectory,
-    }) async {
-      launched = true;
-      return _CoreProcess();
-    });
-    await expectLater(
-      core.start({}, proxyOnly: false, verify: false, controlled: torLaunch(direct: true)),
-      throwsUnsupportedError,
-    );
-    expect(launched, isFalse);
-  });
+  test(
+    'rejects direct controlled cores in VPN mode before launching the core',
+    () async {
+      var launched = false;
+      final core = WindowsCore.forTesting(directory.path, (
+        executable,
+        args, {
+        workingDirectory,
+      }) async {
+        launched = true;
+        return _CoreProcess();
+      });
+      await expectLater(
+        core.start(
+          {},
+          proxyOnly: false,
+          verify: false,
+          controlled: torLaunch(direct: true),
+        ),
+        throwsUnsupportedError,
+      );
+      expect(launched, isFalse);
+    },
+  );
 
   for (final name in ['tor', 'psiphon']) {
     test('VPN passes the config through unchanged with a $name exit', () async {
@@ -463,7 +522,9 @@ void main() {
       final config = {
         'routing': {'domainStrategy': 'AsIs', 'rules': originalRules},
       };
-      final connected = core.events.firstWhere((e) => e['state'] == 'connected');
+      final connected = core.events.firstWhere(
+        (e) => e['state'] == 'connected',
+      );
       await core.start(
         config,
         proxyOnly: false,
@@ -492,10 +553,7 @@ void main() {
       },
     };
     await core.start(config, proxyOnly: true, verify: false);
-    expect(
-      vpn.startParams!['config']['routing'],
-      config['routing'],
-    );
+    expect(vpn.startParams!['config']['routing'], config['routing']);
     await core.stop();
   });
 
@@ -519,7 +577,10 @@ void main() {
     );
     final rules = vpn.startParams!['config']['routing']['rules'] as List;
     expect(rules, [
-      {'inboundTag': ['psiphon-in'], 'outboundTag': 'proxy'},
+      {
+        'inboundTag': ['psiphon-in'],
+        'outboundTag': 'proxy',
+      },
     ]);
     await core.stop();
   });
@@ -562,26 +623,31 @@ void main() {
     await psiphonCore.stop();
   });
 
-  test('forwards the core events in order with detail and connectedAt', () async {
-    final process = _CoreProcess();
-    final core = coreWith(process);
-    final collected = <Map<String, dynamic>>[];
-    final subscription = core.events.listen(collected.add);
-    await core.start({}, proxyOnly: true, verify: false);
-    final connected = core.events.firstWhere((e) => e['state'] == 'connected');
-    process.pushVpn({'state': 'connecting', 'detail': 'Starting Tor… 50%'});
-    process.pushVpn({'state': 'connected', 'connectedAt': 1700000000000});
-    await connected.timeout(const Duration(seconds: 2));
-    expect(
-      collected,
-      containsAllInOrder([
-        {'state': 'connecting', 'detail': 'Starting Tor… 50%'},
-        {'state': 'connected', 'connectedAt': 1700000000000},
-      ]),
-    );
-    await core.stop();
-    await subscription.cancel();
-  });
+  test(
+    'forwards the core events in order with detail and connectedAt',
+    () async {
+      final process = _CoreProcess();
+      final core = coreWith(process);
+      final collected = <Map<String, dynamic>>[];
+      final subscription = core.events.listen(collected.add);
+      await core.start({}, proxyOnly: true, verify: false);
+      final connected = core.events.firstWhere(
+        (e) => e['state'] == 'connected',
+      );
+      process.pushVpn({'state': 'connecting', 'detail': 'Starting Tor… 50%'});
+      process.pushVpn({'state': 'connected', 'connectedAt': 1700000000000});
+      await connected.timeout(const Duration(seconds: 2));
+      expect(
+        collected,
+        containsAllInOrder([
+          {'state': 'connecting', 'detail': 'Starting Tor… 50%'},
+          {'state': 'connected', 'connectedAt': 1700000000000},
+        ]),
+      );
+      await core.stop();
+      await subscription.cancel();
+    },
+  );
 
   test('a failing connection ends with disconnected and an error and closes the core', () async {
     final process = _CoreProcess();
@@ -599,7 +665,9 @@ void main() {
     final process = _CoreProcess();
     final core = coreWith(process);
     final states = <String>[];
-    final subscription = core.events.listen((e) => states.add(e['state'] as String));
+    final subscription = core.events.listen(
+      (e) => states.add(e['state'] as String),
+    );
     await core.start({}, proxyOnly: true, verify: false);
     process.pushVpn({'state': 'connecting'});
     await core.stop().timeout(const Duration(seconds: 5));
@@ -612,15 +680,18 @@ void main() {
   test('a second start stops the first connection through vpn.stop and keeps the core', () async {
     var launches = 0;
     final process = _CoreProcess();
-    final core = WindowsCore.forTesting(
-      directory.path,
-      (executable, args, {workingDirectory}) async {
-        launches++;
-        return process;
-      },
-    );
+    final core = WindowsCore.forTesting(directory.path, (
+      executable,
+      args, {
+      workingDirectory,
+    }) async {
+      launches++;
+      return process;
+    });
     final states = <String>[];
-    final subscription = core.events.listen((e) => states.add(e['state'] as String));
+    final subscription = core.events.listen(
+      (e) => states.add(e['state'] as String),
+    );
     await core.start({}, proxyOnly: true, verify: false);
     final connected = core.events.firstWhere((e) => e['state'] == 'connected');
     process.pushVpn({'state': 'connected', 'connectedAt': 1});
@@ -628,7 +699,10 @@ void main() {
     await core.start({}, proxyOnly: true, verify: false);
     expect(launches, 1);
     expect(process.methods.where((m) => m == 'core.init'), hasLength(1));
-    expect(process.methods, containsAllInOrder(['vpn.start', 'vpn.stop', 'vpn.start']));
+    expect(
+      process.methods,
+      containsAllInOrder(['vpn.start', 'vpn.stop', 'vpn.start']),
+    );
     expect(states, isNot(contains('disconnected')));
     expect(states.last, 'connecting');
     await core.stop();
@@ -639,7 +713,9 @@ void main() {
     final process = _CoreProcess()..myIpGate = Completer<void>();
     final core = coreWith(process);
     final states = <String>[];
-    final subscription = core.events.listen((e) => states.add(e['state'] as String));
+    final subscription = core.events.listen(
+      (e) => states.add(e['state'] as String),
+    );
     await core.start({}, proxyOnly: true, verify: false);
     final connected = core.events.firstWhere((e) => e['state'] == 'connected');
     process.pushVpn({'state': 'connected', 'connectedAt': 1});
@@ -647,7 +723,9 @@ void main() {
 
     final lookup = core.myIp('https://example.test');
     final lookupEnded = expectLater(lookup, throwsA(anything));
-    await Future<void>.delayed(const Duration(milliseconds: 50)); // the request is in flight
+    await Future<void>.delayed(
+      const Duration(milliseconds: 50),
+    ); // the request is in flight
     final stopped = core.stop();
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(states, contains('disconnecting'));
@@ -662,7 +740,9 @@ void main() {
     final process = _CoreProcess()..stopGate = Completer<void>();
     final core = coreWith(process);
     final states = <String>[];
-    final subscription = core.events.listen((e) => states.add(e['state'] as String));
+    final subscription = core.events.listen(
+      (e) => states.add(e['state'] as String),
+    );
     await core.start({}, proxyOnly: true, verify: false);
     final connected = core.events.firstWhere((e) => e['state'] == 'connected');
     process.pushVpn({'state': 'connected', 'connectedAt': 1});
@@ -673,7 +753,9 @@ void main() {
     process.pushVpn({'state': 'connecting', 'detail': 'Checking connection…'});
     process.pushVpn({'state': 'connected', 'connectedAt': 1});
     await Future<void>.delayed(const Duration(milliseconds: 300));
-    expect(states.skipWhile((s) => s != 'disconnecting').toList(), ['disconnecting']);
+    expect(states.skipWhile((s) => s != 'disconnecting').toList(), [
+      'disconnecting',
+    ]);
 
     process.stopGate!.complete();
     await stopped.timeout(const Duration(seconds: 5));
@@ -686,15 +768,18 @@ void main() {
 
   test('a stop pressed while the core is starting does not connect', () async {
     final process = _CoreProcess();
-    final core = WindowsCore.forTesting(
-      directory.path,
-      (executable, args, {workingDirectory}) async {
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-        return process;
-      },
-    );
+    final core = WindowsCore.forTesting(directory.path, (
+      executable,
+      args, {
+      workingDirectory,
+    }) async {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      return process;
+    });
     final states = <String>[];
-    final subscription = core.events.listen((e) => states.add(e['state'] as String));
+    final subscription = core.events.listen(
+      (e) => states.add(e['state'] as String),
+    );
     final started = core.start({}, proxyOnly: true, verify: false);
     await Future<void>.delayed(const Duration(milliseconds: 20));
     final stopped = core.stop();
@@ -708,15 +793,18 @@ void main() {
 
   test('a stop right after a start that has not run yet cancels it', () async {
     var launches = 0;
-    final core = WindowsCore.forTesting(
-      directory.path,
-      (executable, args, {workingDirectory}) async {
-        launches++;
-        return _CoreProcess();
-      },
-    );
+    final core = WindowsCore.forTesting(directory.path, (
+      executable,
+      args, {
+      workingDirectory,
+    }) async {
+      launches++;
+      return _CoreProcess();
+    });
     final states = <String>[];
-    final subscription = core.events.listen((e) => states.add(e['state'] as String));
+    final subscription = core.events.listen(
+      (e) => states.add(e['state'] as String),
+    );
     final started = core.start({}, proxyOnly: true, verify: false);
     final stopped = core.stop();
     await started.timeout(const Duration(seconds: 5));
@@ -725,5 +813,4 @@ void main() {
     expect(states, ['disconnecting', 'disconnected']);
     await subscription.cancel();
   });
-
 }

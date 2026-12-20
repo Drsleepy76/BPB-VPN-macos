@@ -41,7 +41,8 @@ class TorInstall {
       lyrebird: r'.\lyrebird.exe',
       dataRoot: dataRoot,
       workingDirectory: transports,
-      readPtConfig: () => File(_join(transports, 'pt_config.json')).readAsString(),
+      readPtConfig: () =>
+          File(_join(transports, 'pt_config.json')).readAsString(),
       geoip: _join(_join(tor, 'data'), 'geoip'),
       geoip6: _join(_join(tor, 'data'), 'geoip6'),
     );
@@ -49,15 +50,18 @@ class TorInstall {
 
   /// libtor.so / liblyrebird.so of the APK, geoip and pt_config.json from its assets (see
   /// scripts/fetch_tor.py).
-  factory TorInstall.android(String libDir, String filesDir, String? ptConfig) =>
-      TorInstall(
-        executable: _join(libDir, 'libtor.so'),
-        lyrebird: _join(libDir, 'liblyrebird.so'),
-        dataRoot: filesDir,
-        readPtConfig: ptConfig == null ? null : () async => ptConfig,
-        geoip: _join(filesDir, 'tor_geoip'),
-        geoip6: _join(filesDir, 'tor_geoip6'),
-      );
+  factory TorInstall.android(
+    String libDir,
+    String filesDir,
+    String? ptConfig,
+  ) => TorInstall(
+    executable: _join(libDir, 'libtor.so'),
+    lyrebird: _join(libDir, 'liblyrebird.so'),
+    dataRoot: filesDir,
+    readPtConfig: ptConfig == null ? null : () async => ptConfig,
+    geoip: _join(filesDir, 'tor_geoip'),
+    geoip6: _join(filesDir, 'tor_geoip6'),
+  );
 
   static Future<TorInstall> locate() async {
     if (Platform.isWindows) {
@@ -71,9 +75,8 @@ class TorInstall {
       );
     }
     if (Platform.isAndroid) {
-      final env = await const MethodChannel(
-        'bpb/core',
-      ).invokeMapMethod<String, String?>('torEnvironment');
+      final env = await const MethodChannel('bpb/core')
+          .invokeMapMethod<String, String?>('torEnvironment');
       final libDir = env?['libDir'];
       final filesDir = env?['filesDir'];
       if (libDir == null || filesDir == null) {

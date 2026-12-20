@@ -125,7 +125,9 @@ class WindowsCore {
     if (_scanning) {
       throw StateError('Stop the scanner before connecting.');
     }
-    if (controlled != null && controlled.name != 'tor' && controlled.name != 'psiphon') {
+    if (controlled != null &&
+        controlled.name != 'tor' &&
+        controlled.name != 'psiphon') {
       throw StateError('Unknown controlled core: ${controlled.name}');
     }
     if (controlled != null &&
@@ -150,7 +152,8 @@ class WindowsCore {
         ? null
         : (Map<String, dynamic>.of(controlled.toJson())..remove('name'));
 
-    var reuse = _transport != null &&
+    var reuse =
+        _transport != null &&
         _client != null &&
         (proxyOnly || await File(_file('wintun.dll')).exists());
     if (reuse && _loop != null) {
@@ -198,9 +201,13 @@ class WindowsCore {
     final loop = _VpnLoop(gen);
     _loop = loop;
     loop.done = _pollVpn(loop, client);
-    unawaited(loop.done.then((_) => _serial(() async {
-      if (identical(_loop, loop) && loop.ended) await _close();
-    })));
+    unawaited(
+      loop.done.then(
+        (_) => _serial(() async {
+          if (identical(_loop, loop) && loop.ended) await _close();
+        }),
+      ),
+    );
   }
 
   Future<LogChunk> readLog(String name, {int offset = 0, String head = ''}) =>
@@ -261,7 +268,8 @@ class WindowsCore {
           final state = event['state'];
           // After a stop was asked for, only the way down is shown: a late "connecting" or
           // "connected" (a check that was running) must not bring the button back.
-          final late = loop.stopRequested &&
+          final late =
+              loop.stopRequested &&
               state != 'disconnecting' &&
               state != 'disconnected';
           if (!loop.superseded && !late) {

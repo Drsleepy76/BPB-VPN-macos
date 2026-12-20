@@ -30,7 +30,12 @@ class ProxyUri {
   bool get supportsMultiplex =>
       const {'vless', 'vmess'}.contains(protocol) &&
       this['security']?.toLowerCase() != 'reality' &&
-      const {'tcp', 'raw', 'ws', 'httpupgrade'}.contains((this['type'] ?? 'raw').toLowerCase());
+      const {
+        'tcp',
+        'raw',
+        'ws',
+        'httpupgrade',
+      }.contains((this['type'] ?? 'raw').toLowerCase());
 
   static const supportedSchemes = {
     'vless',
@@ -52,7 +57,9 @@ class ProxyUri {
     final schemeEnd = text.indexOf('://');
     if (schemeEnd <= 0) throw const FormatException('Not a proxy link');
     final scheme = text.substring(0, schemeEnd).toLowerCase();
-    if (!supportedSchemes.contains(scheme)) throw FormatException('Unsupported protocol: $scheme');
+    if (!supportedSchemes.contains(scheme)) {
+      throw FormatException('Unsupported protocol: $scheme');
+    }
 
     var body = text.substring(schemeEnd + 3);
     var remark = '';
@@ -64,17 +71,23 @@ class ProxyUri {
 
     if (scheme == 'vmess') return _parseVmess(body, remark);
     // WireGuard keys are base64: a literal "+" in the query is part of a key, not a space.
-    if (scheme == 'wireguard' || scheme == 'wg') body = body.replaceAll('+', '%2B');
+    if (scheme == 'wireguard' || scheme == 'wg') {
+      body = body.replaceAll('+', '%2B');
+    }
 
     // ss:// may carry the whole "method:pass@host:port" base64-encoded.
     if (scheme == 'ss' && !body.contains('@')) {
       final query = body.indexOf('?');
       final encoded = query >= 0 ? body.substring(0, query) : body;
-      body = decodeBase64Loose(encoded) + (query >= 0 ? body.substring(query) : '');
+      body =
+          decodeBase64Loose(encoded) +
+          (query >= 0 ? body.substring(query) : '');
     }
 
     final uri = Uri.parse('$scheme://$body');
-    if (uri.host.isEmpty || !uri.hasPort) throw const FormatException('Link is missing host or port');
+    if (uri.host.isEmpty || !uri.hasPort) {
+      throw const FormatException('Link is missing host or port');
+    }
 
     final params = Map<String, String>.of(uri.queryParameters);
     final userInfo = Uri.decodeComponent(uri.userInfo);
@@ -102,9 +115,13 @@ class ProxyUri {
         // hysteria2://<auth>@host:port?sni=…&obfs=salamander&obfs-password=…&pinSHA256=…&mport=…#name
         params['auth'] = userInfo;
       case 'shadowsocks':
-        final creds = userInfo.contains(':') ? userInfo : decodeBase64Loose(userInfo);
+        final creds = userInfo.contains(':')
+            ? userInfo
+            : decodeBase64Loose(userInfo);
         final sep = creds.indexOf(':');
-        if (sep < 0) throw const FormatException('Invalid shadowsocks credentials');
+        if (sep < 0) {
+          throw const FormatException('Invalid shadowsocks credentials');
+        }
         params['method'] = creds.substring(0, sep);
         params['password'] = creds.substring(sep + 1);
       case 'socks':
@@ -124,7 +141,13 @@ class ProxyUri {
         }
     }
 
-    return ProxyUri(protocol: protocol, server: uri.host, port: uri.port, params: params, remark: remark);
+    return ProxyUri(
+      protocol: protocol,
+      server: uri.host,
+      port: uri.port,
+      params: params,
+      remark: remark,
+    );
   }
 
   static ProxyUri _parseVmess(String body, String remark) {
@@ -164,7 +187,11 @@ class ProxyUri {
 
 /// Decodes standard or URL-safe base64, with or without padding.
 String decodeBase64Loose(String input) {
-  var s = input.trim().replaceAll(RegExp(r'\s'), '').replaceAll('-', '+').replaceAll('_', '/');
+  var s = input
+      .trim()
+      .replaceAll(RegExp(r'\s'), '')
+      .replaceAll('-', '+')
+      .replaceAll('_', '/');
   final pad = s.length % 4;
   if (pad == 1) throw const FormatException('Invalid base64');
   if (pad > 0) s += '=' * (4 - pad);

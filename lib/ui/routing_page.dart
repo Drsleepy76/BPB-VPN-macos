@@ -32,7 +32,12 @@ class RoutingPage extends StatelessWidget {
       'These rules only apply to Serverless, WARP and MASQUE connections when Exit node is set to Default.';
 
   /// Direct connection, resolved with the local DNS.
-  static const bypassLabels = {'iran': 'Iran', 'china': 'China', 'russia': 'Russia', 'bittorrent': 'BitTorrent'};
+  static const bypassLabels = {
+    'iran': 'Iran',
+    'china': 'China',
+    'russia': 'Russia',
+    'bittorrent': 'BitTorrent',
+  };
 
   /// Direct connection, resolved with the anti-sanction DNS.
   static const sanctionBypassLabels = {
@@ -73,7 +78,9 @@ class RoutingPage extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 4),
               child: Text(
                 help!,
-                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
             ),
           const SectionHeader('Presets'),
@@ -83,16 +90,28 @@ class RoutingPage extends StatelessWidget {
                 SwitchPref(
                   'routing.$group.presets.${e.key}',
                   e.value,
-                  subtitle: e.key == 'quic' ? 'VLESS always blocks UDP, this only applies to other protocols' : null,
+                  subtitle: e.key == 'quic'
+                      ? 'VLESS always blocks UDP, this only applies to other protocols'
+                      : null,
                 ),
             ],
           ),
           const SectionHeader('Manual'),
           SettingsCard(
             children: [
-              ListPref('routing.$group.domains', 'Domains', hint: domainHint, itemValidator: validateDomain),
+              ListPref(
+                'routing.$group.domains',
+                'Domains',
+                hint: domainHint,
+                itemValidator: validateDomain,
+              ),
               if (ipHint != null)
-                ListPref('routing.$group.ips', 'IPs or CIDRs', hint: ipHint, itemValidator: validateIpOrCidr),
+                ListPref(
+                  'routing.$group.ips',
+                  'IPs or CIDRs',
+                  hint: ipHint,
+                  itemValidator: validateIpOrCidr,
+                ),
             ],
           ),
         ],

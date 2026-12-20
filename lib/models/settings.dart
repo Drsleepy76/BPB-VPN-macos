@@ -742,9 +742,14 @@ class SshSettings {
   final String hostKey;
 
   const SshSettings({
-    this.host = '', this.port = 22, this.user = '', this.password = '',
-    this.privateKey = '', this.passphrase = '',
-    this.tcpKeepAliveInterval = 15, this.keepAliveInterval = 15,
+    this.host = '',
+    this.port = 22,
+    this.user = '',
+    this.password = '',
+    this.privateKey = '',
+    this.passphrase = '',
+    this.tcpKeepAliveInterval = 15,
+    this.keepAliveInterval = 15,
     this.hostKey = '',
   });
 
@@ -752,8 +757,10 @@ class SshSettings {
     final j = _map(value);
     const d = SshSettings();
     return SshSettings(
-      host: _str(j['host'], d.host), port: _int(j['port'], d.port),
-      user: _str(j['user'], d.user), password: _str(j['password'], d.password),
+      host: _str(j['host'], d.host),
+      port: _int(j['port'], d.port),
+      user: _str(j['user'], d.user),
+      password: _str(j['password'], d.password),
       privateKey: _str(j['privateKey'], d.privateKey),
       passphrase: _str(j['passphrase'], d.passphrase),
       tcpKeepAliveInterval: _int(
@@ -766,14 +773,20 @@ class SshSettings {
   }
 
   Map<String, dynamic> toJson() => {
-    'host': host, 'port': port, 'user': user, 'password': password,
-    'privateKey': privateKey, 'passphrase': passphrase,
+    'host': host,
+    'port': port,
+    'user': user,
+    'password': password,
+    'privateKey': privateKey,
+    'passphrase': passphrase,
     'tcpKeepAliveInterval': tcpKeepAliveInterval,
     'keepAliveInterval': keepAliveInterval,
     'hostKey': hostKey,
   };
 
-  bool get isConfigured => host.trim().isNotEmpty && user.trim().isNotEmpty &&
+  bool get isConfigured =>
+      host.trim().isNotEmpty &&
+      user.trim().isNotEmpty &&
       (password.isNotEmpty || privateKey.trim().isNotEmpty);
 }
 

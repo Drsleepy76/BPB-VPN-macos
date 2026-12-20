@@ -13,16 +13,16 @@ class CoreMyIp {
   });
 
   factory CoreMyIp.fromJson(Map<String, dynamic> json) => CoreMyIp(
-        ip: json['ip'] as String? ?? '',
-        countryCode: json['country_code'] as String? ?? '',
-        organizationName: json['organization_name'] as String?,
-      );
+    ip: json['ip'] as String? ?? '',
+    countryCode: json['country_code'] as String? ?? '',
+    organizationName: json['organization_name'] as String?,
+  );
 
   Map<String, dynamic> toJson() => {
-        'ip': ip,
-        'country_code': countryCode,
-        if (organizationName != null) 'organization_name': organizationName,
-      };
+    'ip': ip,
+    'country_code': countryCode,
+    if (organizationName != null) 'organization_name': organizationName,
+  };
 }
 
 /// Result of `xray.traffic` (bytes since the previous call).
@@ -40,11 +40,11 @@ class CoreTraffic {
   });
 
   factory CoreTraffic.fromJson(Map<String, dynamic> json) => CoreTraffic(
-        proxyUp: (json['proxyUp'] as num?)?.toInt() ?? 0,
-        proxyDown: (json['proxyDown'] as num?)?.toInt() ?? 0,
-        directUp: (json['directUp'] as num?)?.toInt() ?? 0,
-        directDown: (json['directDown'] as num?)?.toInt() ?? 0,
-      );
+    proxyUp: (json['proxyUp'] as num?)?.toInt() ?? 0,
+    proxyDown: (json['proxyDown'] as num?)?.toInt() ?? 0,
+    directUp: (json['directUp'] as num?)?.toInt() ?? 0,
+    directDown: (json['directDown'] as num?)?.toInt() ?? 0,
+  );
 }
 
 /// OS-independent Dart client for the BPB Go core (`core/api`).
@@ -69,7 +69,10 @@ class CoreClient {
     final data = await _transport.send('core.version');
     final xray = data['xray'];
     if (xray is! String) {
-      throw const CoreException('Invalid version response.', method: 'core.version');
+      throw const CoreException(
+        'Invalid version response.',
+        method: 'core.version',
+      );
     }
     return xray;
   }
@@ -110,7 +113,10 @@ class CoreClient {
     });
     final delay = data['delay'];
     if (delay is! num) {
-      throw const CoreException('Invalid delay response.', method: 'xray.delay');
+      throw const CoreException(
+        'Invalid delay response.',
+        method: 'xray.delay',
+      );
     }
     return delay.toInt();
   }
@@ -162,7 +168,10 @@ class CoreClient {
   }
 
   /// Polls VPN events, waiting up to 5000 ms and optionally limiting the batch.
-  Future<List<Map<String, dynamic>>> pollVpn({int timeoutMs = 1000, int? max}) async {
+  Future<List<Map<String, dynamic>>> pollVpn({
+    int timeoutMs = 1000,
+    int? max,
+  }) async {
     final data = await _transport.send('vpn.poll', {
       'timeoutMs': timeoutMs.clamp(0, 5000).toInt(),
       'max': ?max,
@@ -222,7 +231,10 @@ class CoreClient {
     final data = await _transport.send('geo.cidrs', {'code': code});
     final cidrs = data['cidrs'];
     if (cidrs is! String) {
-      throw const CoreException('Invalid geo CIDRs response.', method: 'geo.cidrs');
+      throw const CoreException(
+        'Invalid geo CIDRs response.',
+        method: 'geo.cidrs',
+      );
     }
     return cidrs;
   }
@@ -289,9 +301,18 @@ class CoreClient {
     return _readStarted(data, 'psiphon.start');
   }
 
-  Future<bool> stopPsiphon() async => _readRunning(await _transport.send('psiphon.stop'), 'psiphon.stop');
-  Future<({bool running, int session})> psiphonState() async => _readSessionState(await _transport.send('psiphon.state'), 'psiphon.state');
-  Future<Map<String, dynamic>> pollPsiphon({required int session, int timeoutMs = 1000, int? max}) async {
+  Future<bool> stopPsiphon() async =>
+      _readRunning(await _transport.send('psiphon.stop'), 'psiphon.stop');
+  Future<({bool running, int session})> psiphonState() async =>
+      _readSessionState(
+        await _transport.send('psiphon.state'),
+        'psiphon.state',
+      );
+  Future<Map<String, dynamic>> pollPsiphon({
+    required int session,
+    int timeoutMs = 1000,
+    int? max,
+  }) async {
     return _transport.send('psiphon.poll', {
       'session': session,
       'timeoutMs': timeoutMs.clamp(0, 5000),
@@ -318,9 +339,15 @@ class CoreClient {
     return _readStarted(data, 'tor.start');
   }
 
-  Future<bool> stopTor() async => _readRunning(await _transport.send('tor.stop'), 'tor.stop');
-  Future<({bool running, int session})> torState() async => _readSessionState(await _transport.send('tor.state'), 'tor.state');
-  Future<Map<String, dynamic>> pollTor({required int session, int timeoutMs = 1000, int? max}) async {
+  Future<bool> stopTor() async =>
+      _readRunning(await _transport.send('tor.stop'), 'tor.stop');
+  Future<({bool running, int session})> torState() async =>
+      _readSessionState(await _transport.send('tor.state'), 'tor.state');
+  Future<Map<String, dynamic>> pollTor({
+    required int session,
+    int timeoutMs = 1000,
+    int? max,
+  }) async {
     return _transport.send('tor.poll', {
       'session': session,
       'timeoutMs': timeoutMs.clamp(0, 5000),
@@ -339,7 +366,10 @@ class CoreClient {
     return running;
   }
 
-  static ({int session, bool running}) _readStarted(Map<String, dynamic> data, String method) {
+  static ({int session, bool running}) _readStarted(
+    Map<String, dynamic> data,
+    String method,
+  ) {
     final session = data['session'];
     final running = data['running'];
     if (session is! num || running is! bool) {
@@ -348,7 +378,10 @@ class CoreClient {
     return (session: session.toInt(), running: running);
   }
 
-  static ({bool running, int session}) _readSessionState(Map<String, dynamic> data, String method) {
+  static ({bool running, int session}) _readSessionState(
+    Map<String, dynamic> data,
+    String method,
+  ) {
     final running = data['running'];
     final session = data['session'];
     if (running is! bool || (session != null && session is! num)) {

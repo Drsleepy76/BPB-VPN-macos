@@ -56,7 +56,9 @@ void main() {
   });
 
   test('does not change what it is given', () {
-    final extra = <String, dynamic>{'LimitTunnelProtocols': ['OSSH']};
+    final extra = <String, dynamic>{
+      'LimitTunnelProtocols': ['OSSH'],
+    };
     buildPsiphonConfig(
       base: base,
       dataDir: '/data/psiphon',

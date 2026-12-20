@@ -219,8 +219,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
-      if (protocol.isMasque || protocol.isWarp) {
-      }
+      if (protocol.isMasque || protocol.isWarp) {}
       await tester.pumpWidget(
         AppScope(
           state: AppState(),

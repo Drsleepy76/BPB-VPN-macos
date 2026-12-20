@@ -20,7 +20,9 @@ class LocalProxy {
   /// Points [client] at the local proxy, or at another HTTP proxy on this phone ([port], e.g.
   /// the setup wizard's Tor), which takes no login.
   static void apply(HttpClient client, {int port = port}) {
-    final proxy = port == LocalProxy.port ? proxyString : 'PROXY 127.0.0.1:$port';
+    final proxy = port == LocalProxy.port
+        ? proxyString
+        : 'PROXY 127.0.0.1:$port';
     client.findProxy = (_) => proxy;
   }
 }

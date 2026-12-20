@@ -49,10 +49,22 @@ void main() {
           ],
         }),
       ),
-      throwsA(isA<TorBridgesException>().having((e) => e.message, 'message', contains('Unknown country'))),
+      throwsA(
+        isA<TorBridgesException>().having(
+          (e) => e.message,
+          'message',
+          contains('Unknown country'),
+        ),
+      ),
     );
-    expect(() => TorBridgeFetcher.parse(jsonEncode({'settings': []})), throwsA(isA<TorBridgesException>()));
-    expect(() => TorBridgeFetcher.parse('<html>'), throwsA(isA<TorBridgesException>()));
+    expect(
+      () => TorBridgeFetcher.parse(jsonEncode({'settings': []})),
+      throwsA(isA<TorBridgesException>()),
+    );
+    expect(
+      () => TorBridgeFetcher.parse('<html>'),
+      throwsA(isA<TorBridgesException>()),
+    );
   });
 
   // scripts/fetch_tor_bridges.sh writes this before a release build; a bad line would stop the
@@ -62,15 +74,23 @@ void main() {
   test(
     "the build's Tor bridges are valid bridge lines",
     () {
-      final json = jsonDecode(embedded.readAsStringSync()) as Map<String, dynamic>;
+      final json =
+          jsonDecode(embedded.readAsStringSync()) as Map<String, dynamic>;
       final bridges = (json['bridges'] as List).cast<String>();
       expect(bridges.length, greaterThan(0), reason: 'no bridges');
       final invalid = [
         for (final (i, line) in bridges.indexed)
-          if (!TorSettings.isBridge(line)) '#${i + 1} (${line.split(' ').first})',
+          if (!TorSettings.isBridge(line))
+            '#${i + 1} (${line.split(' ').first})',
       ];
-      expect(invalid.isEmpty, isTrue, reason: 'invalid bridge lines: ${invalid.join(', ')}');
+      expect(
+        invalid.isEmpty,
+        isTrue,
+        reason: 'invalid bridge lines: ${invalid.join(', ')}',
+      );
     },
-    skip: embedded.existsSync() ? false : 'no assets/tor/bridges.json (scripts/fetch_tor_bridges.sh)',
+    skip: embedded.existsSync()
+        ? false
+        : 'no assets/tor/bridges.json (scripts/fetch_tor_bridges.sh)',
   );
 }

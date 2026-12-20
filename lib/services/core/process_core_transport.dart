@@ -53,12 +53,13 @@ class ProcessCoreTransport implements CoreTransport {
     CoreProcessStarter? startProcess,
     this.onStderr,
     this.onExit,
-  }) : _startProcess = startProcess ??
-            ((executable, args, {workingDirectory}) => Process.start(
-                  executable,
-                  args,
-                  workingDirectory: workingDirectory,
-                ));
+  }) : _startProcess =
+           startProcess ??
+           ((executable, args, {workingDirectory}) => Process.start(
+             executable,
+             args,
+             workingDirectory: workingDirectory,
+           ));
 
   bool get isRunning => _process != null;
 
@@ -143,7 +144,10 @@ class ProcessCoreTransport implements CoreTransport {
           failed.completer.completeError(
             error is CoreException
                 ? error
-                : CoreException('Failed to write request: $error', method: method),
+                : CoreException(
+                    'Failed to write request: $error',
+                    method: method,
+                  ),
             stack,
           );
         }

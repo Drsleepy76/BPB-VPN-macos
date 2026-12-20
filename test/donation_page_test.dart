@@ -131,7 +131,9 @@ void main() {
       await tester.pumpAndSettle();
 
       final qr = find.byType(QrImageView);
-      final content = find.ancestor(of: qr, matching: find.byType(Column)).first;
+      final content = find
+          .ancestor(of: qr, matching: find.byType(Column))
+          .first;
       final qrSize = tester.getSize(qr);
       expect(qrSize.width, tester.getSize(content).width);
       expect(qrSize.height, qrSize.width);

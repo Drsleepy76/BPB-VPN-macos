@@ -51,13 +51,15 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(
       find.byWidgetPredicate(
-        (widget) => widget is Semantics && widget.properties.label == 'Disconnect',
+        (widget) =>
+            widget is Semantics && widget.properties.label == 'Disconnect',
       ),
       findsOneWidget,
     );
     await tester.tap(
       find.byWidgetPredicate(
-        (widget) => widget is Semantics && widget.properties.label == 'Disconnect',
+        (widget) =>
+            widget is Semantics && widget.properties.label == 'Disconnect',
       ),
     );
     await tester.pump();
@@ -81,7 +83,10 @@ void main() {
     final ink = tester.getRect(
       find.descendant(
         of: find.byWidgetPredicate(
-          (widget) => widget is Semantics && (widget.properties.label == 'Connect' || widget.properties.label == 'Disconnect'),
+          (widget) =>
+              widget is Semantics &&
+              (widget.properties.label == 'Connect' ||
+                  widget.properties.label == 'Disconnect'),
         ),
         matching: find.byType(InkWell),
       ),

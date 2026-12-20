@@ -30,13 +30,20 @@ void main() {
   });
 
   /// Reads until nothing new comes, like the log page's first load.
-  Future<(String, LogChunk)> readAll({int limit = WindowsLogs.chunkBytes}) async {
+  Future<(String, LogChunk)> readAll({
+    int limit = WindowsLogs.chunkBytes,
+  }) async {
     final text = StringBuffer();
     var chunk = LogChunk.empty;
     var offset = 0;
     var head = '';
     while (true) {
-      chunk = await logs.readFrom('tor', offset: offset, head: head, limit: limit);
+      chunk = await logs.readFrom(
+        'tor',
+        offset: offset,
+        head: head,
+        limit: limit,
+      );
       if (chunk.text.isEmpty) return (text.toString(), chunk);
       text.write(chunk.text);
       offset = chunk.offset;
@@ -44,12 +51,15 @@ void main() {
     }
   }
 
-  test('a log far over 64 KB is read whole, from its first line, in several reads', () async {
-    final lines = [for (var i = 0; i < 6000; i++) 'line $i ${'x' * 40}'];
-    await tor.writeAsString('${lines.join('\n')}\n');
-    final (text, _) = await readAll(limit: 4096);
-    expect(text, '${lines.join('\n')}\n');
-  });
+  test(
+    'a log far over 64 KB is read whole, from its first line, in several reads',
+    () async {
+      final lines = [for (var i = 0; i < 6000; i++) 'line $i ${'x' * 40}'];
+      await tor.writeAsString('${lines.join('\n')}\n');
+      final (text, _) = await readAll(limit: 4096);
+      expect(text, '${lines.join('\n')}\n');
+    },
+  );
 
   test('a read after the last one returns only what was appended', () async {
     await tor.writeAsString('first\nsecond\n');
@@ -57,10 +67,18 @@ void main() {
     expect(first.text, 'first\nsecond\n');
     expect(first.reset, isFalse);
     await tor.writeAsString('third\n', mode: FileMode.append);
-    final next = await logs.readFrom('tor', offset: first.offset, head: first.head);
+    final next = await logs.readFrom(
+      'tor',
+      offset: first.offset,
+      head: first.head,
+    );
     expect(next.text, 'third\n');
     expect(next.reset, isFalse);
-    final none = await logs.readFrom('tor', offset: next.offset, head: next.head);
+    final none = await logs.readFrom(
+      'tor',
+      offset: next.offset,
+      head: next.head,
+    );
     expect(none.text, isEmpty);
     expect(none.offset, next.offset);
     expect(none.head, first.head);
@@ -71,7 +89,11 @@ void main() {
     final first = await logs.readFrom('tor');
     expect(first.text, 'one\n');
     await tor.writeAsString('ial\n', mode: FileMode.append);
-    final next = await logs.readFrom('tor', offset: first.offset, head: first.head);
+    final next = await logs.readFrom(
+      'tor',
+      offset: first.offset,
+      head: first.head,
+    );
     expect(next.text, 'partial\n');
   });
 
@@ -94,37 +116,57 @@ void main() {
     final first = await logs.readFrom('tor');
     await logs.clear();
     await tor.writeAsString('new\n');
-    final next = await logs.readFrom('tor', offset: first.offset, head: first.head);
+    final next = await logs.readFrom(
+      'tor',
+      offset: first.offset,
+      head: first.head,
+    );
     expect(next.reset, isTrue);
     expect(next.text, 'new\n');
   });
 
-  test('a new connection that already wrote more than before starts over too', () async {
-    await tor.writeAsString('old first line\nold second\n');
-    final first = await logs.readFrom('tor');
-    // Emptied by the next connection, and longer than the offset by the time of the next read.
-    await tor.writeAsString('new first line\nnew second line, longer than the old ones\nthird\n');
-    final next = await logs.readFrom('tor', offset: first.offset, head: first.head);
-    expect(next.reset, isTrue);
-    expect(next.text, startsWith('new first line\n'));
-    expect(next.text, endsWith('third\n'));
-  });
+  test(
+    'a new connection that already wrote more than before starts over too',
+    () async {
+      await tor.writeAsString('old first line\nold second\n');
+      final first = await logs.readFrom('tor');
+      // Emptied by the next connection, and longer than the offset by the time of the next read.
+      await tor.writeAsString(
+        'new first line\nnew second line, longer than the old ones\nthird\n',
+      );
+      final next = await logs.readFrom(
+        'tor',
+        offset: first.offset,
+        head: first.head,
+      );
+      expect(next.reset, isTrue);
+      expect(next.text, startsWith('new first line\n'));
+      expect(next.text, endsWith('third\n'));
+    },
+  );
 
-  test('a missing file is empty, and a reset when something was shown', () async {
-    await tor.delete();
-    final fresh = await logs.readFrom('tor');
-    expect(fresh.text, isEmpty);
-    expect(fresh.reset, isFalse);
-    final shown = await logs.readFrom('tor', offset: 10, head: '61');
-    expect(shown.reset, isTrue);
-  });
+  test(
+    'a missing file is empty, and a reset when something was shown',
+    () async {
+      await tor.delete();
+      final fresh = await logs.readFrom('tor');
+      expect(fresh.text, isEmpty);
+      expect(fresh.reset, isFalse);
+      final shown = await logs.readFrom('tor', offset: 10, head: '61');
+      expect(shown.reset, isTrue);
+    },
+  );
 
   test('a blank first line still identifies the file', () async {
     await tor.writeAsString('\nafter\n');
     final first = await logs.readFrom('tor');
     expect(first.head, isNotEmpty);
     await tor.writeAsString('more\n', mode: FileMode.append);
-    final next = await logs.readFrom('tor', offset: first.offset, head: first.head);
+    final next = await logs.readFrom(
+      'tor',
+      offset: first.offset,
+      head: first.head,
+    );
     expect(next.reset, isFalse);
     expect(next.text, 'more\n');
   });

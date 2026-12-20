@@ -124,13 +124,13 @@ class _AddDnsServerDialogState extends State<AddDnsServerDialog> {
                   .map((e) => e.trim())
                   .where((e) => e.isNotEmpty)
                   .toList();
-              
+
               final server = CustomDnsServer(
                 _nameController.text.trim(),
                 _serverController.text.trim(),
                 bootstraps,
               );
-              
+
               Navigator.of(context).pop(server);
             }
           },

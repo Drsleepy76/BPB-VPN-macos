@@ -11,7 +11,8 @@ class _MockTransport implements CoreTransport {
   final Future<Map<String, dynamic>> Function(
     String method,
     Map<String, dynamic>? params,
-  ) _handler;
+  )
+  _handler;
   bool closed = false;
 
   _MockTransport(this._handler);
@@ -45,14 +46,11 @@ class _FakeCoreProcess extends Fake implements Process {
     _input.stream
         .transform(utf8.decoder)
         .transform(const LineSplitter())
-        .listen(
-          (line) {
-            final decoded = jsonDecode(line) as Map<String, dynamic>;
-            requests.add(decoded);
-            onRequest?.call(decoded, this);
-          },
-          onDone: () => finish(0),
-        );
+        .listen((line) {
+          final decoded = jsonDecode(line) as Map<String, dynamic>;
+          requests.add(decoded);
+          onRequest?.call(decoded, this);
+        }, onDone: () => finish(0));
   }
 
   void emitStdout(String line) => _output.add(utf8.encode('$line\n'));
@@ -99,16 +97,16 @@ void main() {
           'xray.state' => {'running': true},
           'xray.delay' => {'delay': 123},
           'xray.myip' => {
-              'ip': '1.2.3.4',
-              'country_code': 'US',
-              'organization_name': 'Example ISP',
-            },
+            'ip': '1.2.3.4',
+            'country_code': 'US',
+            'organization_name': 'Example ISP',
+          },
           'xray.traffic' => {
-              'proxyUp': 1024,
-              'proxyDown': 4096,
-              'directUp': 7,
-              'directDown': 9,
-            },
+            'proxyUp': 1024,
+            'proxyDown': 4096,
+            'directUp': 7,
+            'directDown': 9,
+          },
           'xray.browserDialer' => const {},
           'ssh.start' => {'running': true},
           'ssh.stop' => {'running': false},
@@ -123,17 +121,17 @@ void main() {
           'scanner.stop' => const {},
           'scanner.state' => {'running': false},
           'events.poll' => () {
-              pollCount++;
-              if (pollCount == 1) return {'event': null};
-              if (pollCount == 2) {
-                return {
-                  'event': {'type': 'progress', 'completed': 1, 'total': 2},
-                };
-              }
+            pollCount++;
+            if (pollCount == 1) return {'event': null};
+            if (pollCount == 2) {
               return {
-                'event': {'type': 'done'},
+                'event': {'type': 'progress', 'completed': 1, 'total': 2},
               };
-            }(),
+            }
+            return {
+              'event': {'type': 'done'},
+            };
+          }(),
           _ => throw StateError('Unexpected method: $method'),
         };
       });
@@ -142,7 +140,10 @@ void main() {
 
       await client.init('/tmp/assets');
       expect(await client.version(), '1.25.0');
-      expect(await client.startXray({'log': {}}, tunFd: 9, verify: true), isTrue);
+      expect(
+        await client.startXray({'log': {}}, tunFd: 9, verify: true),
+        isTrue,
+      );
       expect(await client.xrayState(), isTrue);
       expect(await client.measureDelay(url: 'https://example.com'), 123);
       final ip = await client.myIp('https://ip.example.com');
@@ -158,7 +159,11 @@ void main() {
       expect(await client.stopXray(), isFalse);
 
       expect(
-        await client.startSsh({'host': 'example.com', 'port': 22, 'user': 'root'}),
+        await client.startSsh({
+          'host': 'example.com',
+          'port': 22,
+          'user': 'root',
+        }),
         isTrue,
       );
       expect(await client.sshHostKey(), 'SHA256:abc');
@@ -193,8 +198,9 @@ void main() {
       await client.close();
       expect(transport.closed, isTrue);
 
-      final startCall =
-          transport.calls.firstWhere((c) => c.method == 'xray.start');
+      final startCall = transport.calls.firstWhere(
+        (c) => c.method == 'xray.start',
+      );
       expect(startCall.params, {
         'config': {'log': {}},
         'tunFd': 9,
@@ -258,42 +264,45 @@ void main() {
       expect(transport.isRunning, isFalse);
     });
 
-    test('forwards stderr and throws CoreException on error response', () async {
-      final stderrChunks = <String>[];
-      late _FakeCoreProcess proc;
+    test(
+      'forwards stderr and throws CoreException on error response',
+      () async {
+        final stderrChunks = <String>[];
+        late _FakeCoreProcess proc;
 
-      final transport = ProcessCoreTransport(
-        executablePath: 'bpb-core',
-        onStderr: stderrChunks.add,
-        startProcess: (exe, args, {workingDirectory}) async {
-          proc = _FakeCoreProcess(
-            onRequest: (req, p) {
-              p.emitStderr('log line\n');
-              p.emitStdout(
-                jsonEncode({
-                  'id': req['id'],
-                  'success': false,
-                  'error': 'boom',
-                }),
-              );
-            },
-          );
-          return proc;
-        },
-      );
+        final transport = ProcessCoreTransport(
+          executablePath: 'bpb-core',
+          onStderr: stderrChunks.add,
+          startProcess: (exe, args, {workingDirectory}) async {
+            proc = _FakeCoreProcess(
+              onRequest: (req, p) {
+                p.emitStderr('log line\n');
+                p.emitStdout(
+                  jsonEncode({
+                    'id': req['id'],
+                    'success': false,
+                    'error': 'boom',
+                  }),
+                );
+              },
+            );
+            return proc;
+          },
+        );
 
-      await transport.ensureStarted();
-      await expectLater(
-        transport.send('xray.stop'),
-        throwsA(
-          isA<CoreException>()
-              .having((e) => e.message, 'message', 'boom')
-              .having((e) => e.method, 'method', 'xray.stop'),
-        ),
-      );
-      expect(stderrChunks.join(), contains('log line'));
-      await transport.close();
-    });
+        await transport.ensureStarted();
+        await expectLater(
+          transport.send('xray.stop'),
+          throwsA(
+            isA<CoreException>()
+                .having((e) => e.message, 'message', 'boom')
+                .having((e) => e.method, 'method', 'xray.stop'),
+          ),
+        );
+        expect(stderrChunks.join(), contains('log line'));
+        await transport.close();
+      },
+    );
 
     test('fails pending requests and invokes onExit on crash', () async {
       late _FakeCoreProcess proc;
@@ -305,9 +314,7 @@ void main() {
         onExit: (code) => exitCodeSeen = code,
         startProcess: (exe, args, {workingDirectory}) async {
           launchCount++;
-          proc = _FakeCoreProcess(
-            onRequest: (_, p) => p.finish(2),
-          );
+          proc = _FakeCoreProcess(onRequest: (_, p) => p.finish(2));
           return proc;
         },
       );
@@ -325,8 +332,11 @@ void main() {
       await expectLater(
         transport.send('xray.state'),
         throwsA(
-          isA<CoreException>()
-              .having((e) => e.message, 'message', contains('not running')),
+          isA<CoreException>().having(
+            (e) => e.message,
+            'message',
+            contains('not running'),
+          ),
         ),
       );
       expect(launchCount, 1);
@@ -349,7 +359,10 @@ void main() {
         transport.send('core.version'),
         throwsA(isA<CoreException>()),
       );
-      await expectLater(transport.ensureStarted(), throwsA(isA<CoreException>()));
+      await expectLater(
+        transport.ensureStarted(),
+        throwsA(isA<CoreException>()),
+      );
       expect(launchCount, 1);
     });
 
@@ -374,47 +387,54 @@ void main() {
           .setMockMethodCallHandler(channel, null);
     });
 
-    test('sends JSON request and decodes response over MethodChannel', () async {
-      String? capturedMethod;
-      Map<String, dynamic>? capturedPayload;
+    test(
+      'sends JSON request and decodes response over MethodChannel',
+      () async {
+        String? capturedMethod;
+        Map<String, dynamic>? capturedPayload;
 
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(channel, (call) async {
-        capturedMethod = call.method;
-        capturedPayload =
-            jsonDecode(call.arguments as String) as Map<String, dynamic>;
-        return jsonEncode({
-          'id': capturedPayload!['id'],
-          'success': true,
-          'data': {'xray': '1.25.0'},
-        });
-      });
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+              capturedMethod = call.method;
+              capturedPayload =
+                  jsonDecode(call.arguments as String) as Map<String, dynamic>;
+              return jsonEncode({
+                'id': capturedPayload!['id'],
+                'success': true,
+                'data': {'xray': '1.25.0'},
+              });
+            });
 
-      final transport = ChannelCoreTransport(channel: channel);
-      final data = await transport.send('core.version');
+        final transport = ChannelCoreTransport(channel: channel);
+        final data = await transport.send('core.version');
 
-      expect(capturedMethod, 'core.invoke');
-      expect(capturedPayload?['method'], 'core.version');
-      expect(data, {'xray': '1.25.0'});
-    });
+        expect(capturedMethod, 'core.invoke');
+        expect(capturedPayload?['method'], 'core.version');
+        expect(data, {'xray': '1.25.0'});
+      },
+    );
 
     test('throws CoreException on error response or after close', () async {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
-        final req = jsonDecode(call.arguments as String) as Map<String, dynamic>;
-        return jsonEncode({
-          'id': req['id'],
-          'success': false,
-          'error': 'not initialized',
-        });
-      });
+            final req =
+                jsonDecode(call.arguments as String) as Map<String, dynamic>;
+            return jsonEncode({
+              'id': req['id'],
+              'success': false,
+              'error': 'not initialized',
+            });
+          });
 
       final transport = ChannelCoreTransport(channel: channel);
       await expectLater(
         transport.send('xray.state'),
         throwsA(
-          isA<CoreException>()
-              .having((e) => e.message, 'message', 'not initialized'),
+          isA<CoreException>().having(
+            (e) => e.message,
+            'message',
+            'not initialized',
+          ),
         ),
       );
 

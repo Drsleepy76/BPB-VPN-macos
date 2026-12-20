@@ -193,8 +193,11 @@ class VpnChannel {
         torrc: torConfig.toTorrc(),
         controlPort: torControlPort,
         // Tor writes its cookie into its own DataDirectory.
-        cookiePath: '${torConfig.dataDirectory}${Platform.pathSeparator}control_auth_cookie',
-        workingDir: direct && torConfig.bridges.isNotEmpty ? install.workingDirectory : null,
+        cookiePath:
+            '${torConfig.dataDirectory}${Platform.pathSeparator}control_auth_cookie',
+        workingDir: direct && torConfig.bridges.isNotEmpty
+            ? install.workingDirectory
+            : null,
       );
     }
     if (exit == 'psiphon') {
@@ -204,9 +207,11 @@ class VpnChannel {
         if (root == null || root.isEmpty) {
           throw StateError('LOCALAPPDATA is required for Psiphon data.');
         }
-        final dataDir = '$root${Platform.pathSeparator}BPB VPN${Platform.pathSeparator}psiphon';
+        final dataDir =
+            '$root${Platform.pathSeparator}BPB VPN${Platform.pathSeparator}psiphon';
         final base = jsonDecode(
-          await File('$assets${Platform.pathSeparator}psiphon_config.json').readAsString(),
+          await File('$assets${Platform.pathSeparator}psiphon_config.json')
+              .readAsString(),
         );
         return PsiphonLaunch(
           binary: '$assets${Platform.pathSeparator}bpb-psiphon.exe',
@@ -222,7 +227,9 @@ class VpnChannel {
           ),
         );
       }
-      final env = await _methods.invokeMapMethod<String, String?>('psiphonEnvironment');
+      final env = await _methods.invokeMapMethod<String, String?>(
+        'psiphonEnvironment',
+      );
       final libDir = env?['libDir'];
       final filesDir = env?['filesDir'];
       final baseText = env?['psiphonConfig'];

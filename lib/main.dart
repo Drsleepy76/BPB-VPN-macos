@@ -29,9 +29,8 @@ Future<void> _initTray(AppState state) async {
     );
   }
 
-  void syncTheme() => unawaited(
-    WindowsTray.setTheme(state.themeMode.value.name),
-  );
+  void syncTheme() =>
+      unawaited(WindowsTray.setTheme(state.themeMode.value.name));
 
   await WindowsTray.init(
     labels: {for (final mode in AppMode.values) mode: mode.label},
@@ -112,7 +111,9 @@ class _Root extends StatelessWidget {
     final needsSetup = AppScope.of(context).needsSetup;
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 300),
-      child: needsSetup ? const SetupWizard(key: ValueKey('setup')) : const HomePage(key: ValueKey('home')),
+      child: needsSetup
+          ? const SetupWizard(key: ValueKey('setup'))
+          : const HomePage(key: ValueKey('home')),
     );
   }
 }

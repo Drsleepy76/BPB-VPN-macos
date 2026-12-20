@@ -300,14 +300,23 @@ class WindowsPlatform {
   static String get _backup => '$_dataDirectory\\system_proxy_backup.json';
 
   /// Points Windows' system proxy at 127.0.0.1:[port], remembering the previous settings.
-  static Future<void> setSystemProxy(int port) => _script(
-    'system-proxy.ps1',
-    ['-Action', 'Set', '-Backup', _backup, '-Port', '$port'],
-  );
+  static Future<void> setSystemProxy(int port) => _script('system-proxy.ps1', [
+    '-Action',
+    'Set',
+    '-Backup',
+    _backup,
+    '-Port',
+    '$port',
+  ]);
 
   /// Puts back the system proxy settings saved by [setSystemProxy]; nothing if none were.
   static Future<void> restoreSystemProxy() async {
     if (!await File(_backup).exists()) return;
-    await _script('system-proxy.ps1', ['-Action', 'Restore', '-Backup', _backup]);
+    await _script('system-proxy.ps1', [
+      '-Action',
+      'Restore',
+      '-Backup',
+      _backup,
+    ]);
   }
 }

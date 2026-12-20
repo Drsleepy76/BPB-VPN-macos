@@ -38,41 +38,53 @@ Set<String> datTags(String path) {
 }
 
 void main() {
-  test('every geosite/geoip tag the configs use exists in the bundled assets', () async {
-    const assets = 'android/app/src/main/assets';
-    final geosite = datTags('$assets/geosite.dat');
-    final geoip = datTags('$assets/geoip.dat');
+  test(
+    'every geosite/geoip tag the configs use exists in the bundled assets',
+    () async {
+      const assets = 'android/app/src/main/assets';
+      final geosite = datTags('$assets/geosite.dat');
+      final geoip = datTags('$assets/geoip.dat');
 
-    // Every routing preset on.
-    Map<String, dynamic> all(Map<String, bool> presets) => {
-      'presets': {for (final k in presets.keys) k: true},
-    };
-    final profile = Profile.fromJson({
-      'routing': {
-        'bypass': all(RoutingPresets.bypass),
-        'sanctionBypass': all(RoutingPresets.sanctionBypass),
-        'block': all(RoutingPresets.block),
-      },
-    });
-    final builder = XrayConfigBuilder(
-      profile,
-      const DeviceSettings(),
-      worker: const ActiveWorker(
-        accountId: 'a',
-        name: 'w',
-        type: WorkerType.workers,
-        host: 'w.example.workers.dev',
-      ),
-      uuid: 'u',
-      resolver: (host, {required ipv6}) async => ['104.21.1.1'],
-    );
-    final json = jsonEncode((await builder.build(ConnectionMode.worker)).config);
+      // Every routing preset on.
+      Map<String, dynamic> all(Map<String, bool> presets) => {
+        'presets': {for (final k in presets.keys) k: true},
+      };
+      final profile = Profile.fromJson({
+        'routing': {
+          'bypass': all(RoutingPresets.bypass),
+          'sanctionBypass': all(RoutingPresets.sanctionBypass),
+          'block': all(RoutingPresets.block),
+        },
+      });
+      final builder = XrayConfigBuilder(
+        profile,
+        const DeviceSettings(),
+        worker: const ActiveWorker(
+          accountId: 'a',
+          name: 'w',
+          type: WorkerType.workers,
+          host: 'w.example.workers.dev',
+        ),
+        uuid: 'u',
+        resolver: (host, {required ipv6}) async => ['104.21.1.1'],
+      );
+      final json = jsonEncode(
+        (await builder.build(ConnectionMode.worker)).config,
+      );
 
-    final used = RegExp(r'(geosite|geoip):([a-z0-9@!_-]+)').allMatches(json).map((m) => m[0]!).toSet();
-    expect(used, contains('geosite:ir'));
-    for (final tag in used) {
-      final [kind, name] = tag.split(':');
-      expect((kind == 'geosite' ? geosite : geoip).contains(name), isTrue, reason: '$tag missing from $kind.dat');
-    }
-  });
+      final used = RegExp(r'(geosite|geoip):([a-z0-9@!_-]+)')
+          .allMatches(json)
+          .map((m) => m[0]!)
+          .toSet();
+      expect(used, contains('geosite:ir'));
+      for (final tag in used) {
+        final [kind, name] = tag.split(':');
+        expect(
+          (kind == 'geosite' ? geosite : geoip).contains(name),
+          isTrue,
+          reason: '$tag missing from $kind.dat',
+        );
+      }
+    },
+  );
 }

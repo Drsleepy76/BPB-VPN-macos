@@ -99,7 +99,9 @@ class _AccountTileState extends State<_AccountTile> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _removing = false);
-      final why = isNetworkError(e) ? "Can't reach Cloudflare." : (e is StateError ? e.message : '$e');
+      final why = isNetworkError(e)
+          ? "Can't reach Cloudflare."
+          : (e is StateError ? e.message : '$e');
       if (await _confirm(
         "Couldn't clean up Cloudflare",
         '$why\n\nRemove the account from the app anyway? Its workers and custom domains stay in '
@@ -120,17 +122,22 @@ class _AccountTileState extends State<_AccountTile> {
         .toList();
     final errors = [
       for (final d in account.deployments)
-        if (state.deployErrors[AppState.deploymentKey(account, d)] case final e?)
+        if (state.deployErrors[AppState.deploymentKey(account, d)]
+            case final e?)
           '${d.type.label}: $e',
     ];
     final toDeploy = account.deployments
         .where(
           (d) =>
               AppState.updateAvailable(d) ||
-              state.deployErrors.containsKey(AppState.deploymentKey(account, d)),
+              state.deployErrors.containsKey(
+                AppState.deploymentKey(account, d),
+              ),
         )
         .toList();
-    final busy = _removing || account.deployments.any((d) => state.isDeploying(account, d));
+    final busy =
+        _removing ||
+        account.deployments.any((d) => state.isDeploying(account, d));
     final scheme = theme.colorScheme;
     final inUse = state.selected?.account.id == account.id;
     // The account in use has the checked radio.
@@ -144,10 +151,7 @@ class _AccountTileState extends State<_AccountTile> {
       ),
       title: Text(account.label, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: errors.isNotEmpty
-          ? Text(
-              errors.join('\n'),
-              style: TextStyle(color: scheme.error),
-            )
+          ? Text(errors.join('\n'), style: TextStyle(color: scheme.error))
           : outdated.isEmpty
           ? null
           : Text(

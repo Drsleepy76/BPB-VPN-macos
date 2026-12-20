@@ -27,7 +27,9 @@ class _TorBridgesPageState extends State<TorBridgesPage> {
       _bridges = null;
     });
     try {
-      final types = TorBridgeFetcher.transports.keys.where(_types.contains).toList();
+      final types = TorBridgeFetcher.transports.keys
+          .where(_types.contains)
+          .toList();
       final bridges = await AppScope.read(context).fetchTorBridges(types);
       if (mounted) setState(() => _bridges = bridges);
     } on StateError catch (e) {
@@ -66,19 +68,26 @@ class _TorBridgesPageState extends State<TorBridgesPage> {
             padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
             child: Text(
               'Fresh bridges from Tor Project specifically for Iran, handed out by its official bridge distributor.',
-              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
             ),
           ),
           const SectionHeader('Bridge types'),
           SettingsCard(
             children: [
-              for (final MapEntry(key: type, value: label) in TorBridgeFetcher.transports.entries)
+              for (final MapEntry(key: type, value: label)
+                  in TorBridgeFetcher.transports.entries)
                 CheckboxListTile(
                   title: Text(label),
                   value: _types.contains(type),
                   onChanged: _loading
                       ? null
-                      : (on) => setState(() => on == true ? _types.add(type) : _types.remove(type)),
+                      : (on) => setState(
+                          () => on == true
+                              ? _types.add(type)
+                              : _types.remove(type),
+                        ),
                 ),
             ],
           ),
@@ -86,7 +95,11 @@ class _TorBridgesPageState extends State<TorBridgesPage> {
             padding: const EdgeInsets.fromLTRB(12, 16, 12, 0),
             child: FilledButton.icon(
               icon: _loading
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
                   : const Icon(Symbols.download_rounded),
               label: Text(_loading ? 'Getting bridges…' : 'Get bridges'),
               onPressed: _loading || _types.isEmpty ? null : _get,
@@ -95,10 +108,17 @@ class _TorBridgesPageState extends State<TorBridgesPage> {
           if (_error != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-              child: Text(_error!, style: theme.textTheme.bodyMedium?.copyWith(color: scheme.error)),
+              child: Text(
+                _error!,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.error,
+                ),
+              ),
             ),
           if (bridges != null) ...[
-            SectionHeader('${bridges.length} bridge${bridges.length == 1 ? '' : 's'}'),
+            SectionHeader(
+              '${bridges.length} bridge${bridges.length == 1 ? '' : 's'}',
+            ),
             SettingsCard(
               children: [
                 for (final line in bridges)
@@ -107,7 +127,9 @@ class _TorBridgesPageState extends State<TorBridgesPage> {
                     subtitle: SelectableText(
                       line,
                       maxLines: 3,
-                      style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontFamily: 'monospace',
+                      ),
                     ),
                   ),
               ],

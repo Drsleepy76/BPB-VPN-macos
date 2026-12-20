@@ -6,10 +6,13 @@ class _FakeCoreTransport implements CoreTransport {
   Map<String, dynamic> response;
 
   _FakeCoreTransport([Map<String, dynamic>? response])
-      : response = response ?? const {};
+    : response = response ?? const {};
 
   @override
-  Future<Map<String, dynamic>> send(String method, [Map<String, dynamic>? params]) async {
+  Future<Map<String, dynamic>> send(
+    String method, [
+    Map<String, dynamic>? params,
+  ]) async {
     calls.add((method: method, params: params));
     return response;
   }
@@ -20,20 +23,23 @@ class _FakeCoreTransport implements CoreTransport {
 
 void main() {
   group('CoreClient VPN methods', () {
-    test('init sends assetDir only, or assetDir and non-empty logDir', () async {
-      final transport = _FakeCoreTransport();
-      final client = CoreClient(transport);
+    test(
+      'init sends assetDir only, or assetDir and non-empty logDir',
+      () async {
+        final transport = _FakeCoreTransport();
+        final client = CoreClient(transport);
 
-      await client.init('/assets');
-      await client.init('/assets', logDir: '/logs');
-      await client.init('/assets', logDir: '');
+        await client.init('/assets');
+        await client.init('/assets', logDir: '/logs');
+        await client.init('/assets', logDir: '');
 
-      expect(transport.calls.map((call) => call.params).toList(), [
-        {'assetDir': '/assets'},
-        {'assetDir': '/assets', 'logDir': '/logs'},
-        {'assetDir': '/assets'},
-      ]);
-    });
+        expect(transport.calls.map((call) => call.params).toList(), [
+          {'assetDir': '/assets'},
+          {'assetDir': '/assets', 'logDir': '/logs'},
+          {'assetDir': '/assets'},
+        ]);
+      },
+    );
 
     test('startVpn sends all supplied options and supports tor', () async {
       final transport = _FakeCoreTransport();
@@ -81,35 +87,44 @@ void main() {
       });
     });
 
-    test('stopVpn and vpnState use their methods and preserve the response', () async {
-      final state = {
-        'state': 'connected',
-        'detail': 'Ready',
-        'connectedAt': '2026-12-14T10:00:00Z',
-      };
-      final transport = _FakeCoreTransport(state);
-      final client = CoreClient(transport);
+    test(
+      'stopVpn and vpnState use their methods and preserve the response',
+      () async {
+        final state = {
+          'state': 'connected',
+          'detail': 'Ready',
+          'connectedAt': '2026-12-14T10:00:00Z',
+        };
+        final transport = _FakeCoreTransport(state);
+        final client = CoreClient(transport);
 
-      await client.stopVpn();
-      expect(await client.vpnState(), same(state));
-      expect(transport.calls.map((call) => call.method), ['vpn.stop', 'vpn.state']);
-      expect(transport.calls.first.params, isNull);
-    });
+        await client.stopVpn();
+        expect(await client.vpnState(), same(state));
+        expect(transport.calls.map((call) => call.method), [
+          'vpn.stop',
+          'vpn.state',
+        ]);
+        expect(transport.calls.first.params, isNull);
+      },
+    );
 
-    test('pollVpn defaults timeout and omits max, preserving event order as maps', () async {
-      final events = [
-        {'state': 'connecting'},
-        {'state': 'connected', 'connectedAt': 'now'},
-      ];
-      final transport = _FakeCoreTransport({'events': events});
-      final client = CoreClient(transport);
+    test(
+      'pollVpn defaults timeout and omits max, preserving event order as maps',
+      () async {
+        final events = [
+          {'state': 'connecting'},
+          {'state': 'connected', 'connectedAt': 'now'},
+        ];
+        final transport = _FakeCoreTransport({'events': events});
+        final client = CoreClient(transport);
 
-      final result = await client.pollVpn();
+        final result = await client.pollVpn();
 
-      expect(transport.calls.single.method, 'vpn.poll');
-      expect(transport.calls.single.params, {'timeoutMs': 1000});
-      expect(result, events);
-    });
+        expect(transport.calls.single.method, 'vpn.poll');
+        expect(transport.calls.single.params, {'timeoutMs': 1000});
+        expect(result, events);
+      },
+    );
 
     test('pollVpn sends max and clamps timeoutMs to 5000', () async {
       final transport = _FakeCoreTransport({'events': []});
@@ -148,22 +163,31 @@ void main() {
       expect(await client.pollVpn(), isEmpty);
     });
 
-    test('pollVpn rejects a non-list events value with CoreException', () async {
-      final transport = _FakeCoreTransport({'events': 'invalid'});
-      final client = CoreClient(transport);
+    test(
+      'pollVpn rejects a non-list events value with CoreException',
+      () async {
+        final transport = _FakeCoreTransport({'events': 'invalid'});
+        final client = CoreClient(transport);
 
-      await expectLater(
-        client.pollVpn(),
-        throwsA(
-          isA<CoreException>()
-              .having((error) => error.message, 'message', 'Invalid VPN events.')
-              .having((error) => error.method, 'method', 'vpn.poll'),
-        ),
-      );
-    });
+        await expectLater(
+          client.pollVpn(),
+          throwsA(
+            isA<CoreException>()
+                .having(
+                  (error) => error.message,
+                  'message',
+                  'Invalid VPN events.',
+                )
+                .having((error) => error.method, 'method', 'vpn.poll'),
+          ),
+        );
+      },
+    );
 
     test('pollVpn rejects non-map list entries with CoreException', () async {
-      final transport = _FakeCoreTransport({'events': ['invalid']});
+      final transport = _FakeCoreTransport({
+        'events': ['invalid'],
+      });
       final client = CoreClient(transport);
 
       await expectLater(client.pollVpn(), throwsA(isA<CoreException>()));

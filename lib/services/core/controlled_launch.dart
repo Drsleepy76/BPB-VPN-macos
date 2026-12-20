@@ -38,14 +38,14 @@ class TorLaunch extends ControlledLaunch {
 
   @override
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'binary': binary,
-        'dataDir': dataDir,
-        'torrc': torrc,
-        'controlPort': controlPort,
-        'cookiePath': cookiePath,
-        if (workingDir != null) 'workingDir': workingDir,
-      };
+    'name': name,
+    'binary': binary,
+    'dataDir': dataDir,
+    'torrc': torrc,
+    'controlPort': controlPort,
+    'cookiePath': cookiePath,
+    if (workingDir != null) 'workingDir': workingDir,
+  };
 }
 
 class PsiphonLaunch extends ControlledLaunch {
@@ -59,9 +59,9 @@ class PsiphonLaunch extends ControlledLaunch {
 
   @override
   Map<String, dynamic> toJson() => {
-        'name': name,
-        'binary': binary,
-        'dataDir': dataDir,
-        'config': config,
-      };
+    'name': name,
+    'binary': binary,
+    'dataDir': dataDir,
+    'config': config,
+  };
 }

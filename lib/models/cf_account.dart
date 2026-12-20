@@ -29,16 +29,21 @@ class Deployment {
     this.vless = const VlessSettings(),
   });
 
-  Deployment copyWith({String? host, String? Function()? customDomain, int? version, bool? pending, VlessSettings? vless}) =>
-      Deployment(
-        type: type,
-        name: name,
-        host: host ?? this.host,
-        customDomain: customDomain != null ? customDomain() : this.customDomain,
-        version: version ?? this.version,
-        pending: pending ?? this.pending,
-        vless: vless ?? this.vless,
-      );
+  Deployment copyWith({
+    String? host,
+    String? Function()? customDomain,
+    int? version,
+    bool? pending,
+    VlessSettings? vless,
+  }) => Deployment(
+    type: type,
+    name: name,
+    host: host ?? this.host,
+    customDomain: customDomain != null ? customDomain() : this.customDomain,
+    version: version ?? this.version,
+    pending: pending ?? this.pending,
+    vless: vless ?? this.vless,
+  );
 
   Map<String, dynamic> toJson() => {
     'type': type.name,
@@ -55,7 +60,13 @@ class Deployment {
     if (v is! Map) return null;
     final type = WorkerType.values.asNameMap()[v['type']];
     final name = v['name'], host = v['host'];
-    if (type == null || name is! String || name.isEmpty || host is! String || host.isEmpty) return null;
+    if (type == null ||
+        name is! String ||
+        name.isEmpty ||
+        host is! String ||
+        host.isEmpty) {
+      return null;
+    }
     final domain = v['customDomain'];
     return Deployment(
       type: type,
@@ -97,7 +108,8 @@ class SavedCfAccount {
   /// Email when known, otherwise the account name.
   String get label => email.isNotEmpty ? email : name;
 
-  Deployment? deployment(WorkerType type) => deployments.where((d) => d.type == type).firstOrNull;
+  Deployment? deployment(WorkerType type) =>
+      deployments.where((d) => d.type == type).firstOrNull;
 
   /// Both Workers and Pages are deployed: only then is the account used (Worker mode).
   bool get isComplete => WorkerType.values.every((t) => deployment(t) != null);
@@ -133,7 +145,9 @@ class SavedCfAccount {
 
   /// Null for an entry without a UUID or deployments (saved by an older version).
   static SavedCfAccount? fromJson(Map<String, dynamic> json) {
-    final deployments = (json['deployments'] as List? ?? const []).map(Deployment.fromJson).whereType<Deployment>();
+    final deployments = (json['deployments'] as List? ?? const [])
+        .map(Deployment.fromJson)
+        .whereType<Deployment>();
     final uuid = json['uuid'] as String? ?? '';
     if (uuid.isEmpty || deployments.isEmpty) return null;
     return SavedCfAccount(
@@ -142,7 +156,8 @@ class SavedCfAccount {
       token: json['apiToken'] as String? ?? '',
       email: json['email'] as String? ?? '',
       uuid: uuid,
-      deployments: deployments.toList()..sort((a, b) => a.type.index.compareTo(b.type.index)),
+      deployments: deployments.toList()
+        ..sort((a, b) => a.type.index.compareTo(b.type.index)),
     );
   }
 }

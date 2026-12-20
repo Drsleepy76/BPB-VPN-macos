@@ -461,7 +461,9 @@ class _NoiseCard extends StatelessWidget {
                     key: ValueKey(noise.packetType),
                     borderRadius: BorderRadius.circular(kMenuRadius),
                     initialValue: noise.packetType,
-                    decoration: const InputDecoration(labelText: 'Packet preset'),
+                    decoration: const InputDecoration(
+                      labelText: 'Packet preset',
+                    ),
                     items: [
                       for (final name in noiseExpPresets.keys)
                         DropdownMenuItem(value: name, child: Text(name)),

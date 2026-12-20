@@ -18,14 +18,19 @@ class TorBridgesException implements Exception {
 /// Gets bridges from Tor Project's Moat API, the endpoint Tor Browser's Connection Assist uses:
 /// no captcha, bridges handed out by Tor's distributor (rdsys) for the given country.
 class TorBridgeFetcher {
-  static const _endpoint = 'https://bridges.torproject.org/moat/circumvention/settings';
+  static const _endpoint =
+      'https://bridges.torproject.org/moat/circumvention/settings';
 
   /// Sent explicitly: otherwise Moat goes by the asking IP, which through the tunnel is the
   /// worker's (or WARP's) country.
   static const country = 'ir';
 
   /// Transports Moat can hand out, with display names.
-  static const transports = {'webtunnel': 'WebTunnel', 'obfs4': 'obfs4', 'snowflake': 'Snowflake'};
+  static const transports = {
+    'webtunnel': 'WebTunnel',
+    'obfs4': 'obfs4',
+    'snowflake': 'Snowflake',
+  };
 
   /// When set, requests go through this local HTTP proxy (the running tunnel).
   final int? proxyPort;
@@ -44,7 +49,10 @@ class TorBridgeFetcher {
     }
   }
 
-  Future<List<String>> _fetch(http.Client client, List<String> transports) async {
+  Future<List<String>> _fetch(
+    http.Client client,
+    List<String> transports,
+  ) async {
     final http.Response res;
     try {
       res = await client
@@ -57,9 +65,17 @@ class TorBridgeFetcher {
     } catch (e) {
       throw TorBridgesException('Could not reach Tor Project: $e');
     }
-    if (res.statusCode != 200) throw TorBridgesException('Tor Project answered HTTP ${res.statusCode}');
-    final lines = parse(res.body).where((l) => transports.contains(l.split(' ').first)).toList();
-    if (lines.isEmpty) throw const TorBridgesException('Tor Project sent no bridges of these types');
+    if (res.statusCode != 200) {
+      throw TorBridgesException('Tor Project answered HTTP ${res.statusCode}');
+    }
+    final lines = parse(res.body)
+        .where((l) => transports.contains(l.split(' ').first))
+        .toList();
+    if (lines.isEmpty) {
+      throw const TorBridgesException(
+        'Tor Project sent no bridges of these types',
+      );
+    }
     return lines;
   }
 
@@ -73,15 +89,21 @@ class TorBridgeFetcher {
     }
     final errors = json['errors'];
     if (errors is List && errors.isNotEmpty) {
-      final detail = errors.first is Map ? (errors.first as Map)['detail'] : null;
+      final detail = errors.first is Map
+          ? (errors.first as Map)['detail']
+          : null;
       throw TorBridgesException('Tor Project: ${detail ?? 'request failed'}');
     }
     final lines = <String>[
       for (final s in (json['settings'] as List? ?? const []).whereType<Map>())
-        for (final line in ((s['bridges'] as Map?)?['bridge_strings'] as List? ?? const []))
-          if (line is String && TorSettings.isBridge(line)) TorSettings.normalize(line),
+        for (final line
+            in ((s['bridges'] as Map?)?['bridge_strings'] as List? ?? const []))
+          if (line is String && TorSettings.isBridge(line))
+            TorSettings.normalize(line),
     ];
-    if (lines.isEmpty) throw const TorBridgesException('Tor Project sent no bridges');
+    if (lines.isEmpty) {
+      throw const TorBridgesException('Tor Project sent no bridges');
+    }
     return lines;
   }
 }

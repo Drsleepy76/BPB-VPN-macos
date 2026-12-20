@@ -33,13 +33,20 @@ class _SshSettingsPageState extends State<SshSettingsPage> {
   void initState() {
     super.initState();
     _initial = AppScope.read(context).profile.ssh;
-    _host = TextEditingController(text: _initial.host)..addListener(_updateDirty);
-    _port = TextEditingController(text: '${_initial.port}')..addListener(_updateDirty);
-    _user = TextEditingController(text: _initial.user)..addListener(_updateDirty);
-    _password = TextEditingController(text: _initial.password)..addListener(_updateDirty);
-    _key = TextEditingController(text: _initial.privateKey)..addListener(_updateDirty);
-    _passphrase = TextEditingController(text: _initial.passphrase)..addListener(_updateDirty);
-    _keepAlive = TextEditingController(text: '${_initial.keepAliveInterval}')..addListener(_updateDirty);
+    _host = TextEditingController(text: _initial.host)
+      ..addListener(_updateDirty);
+    _port = TextEditingController(text: '${_initial.port}')
+      ..addListener(_updateDirty);
+    _user = TextEditingController(text: _initial.user)
+      ..addListener(_updateDirty);
+    _password = TextEditingController(text: _initial.password)
+      ..addListener(_updateDirty);
+    _key = TextEditingController(text: _initial.privateKey)
+      ..addListener(_updateDirty);
+    _passphrase = TextEditingController(text: _initial.passphrase)
+      ..addListener(_updateDirty);
+    _keepAlive = TextEditingController(text: '${_initial.keepAliveInterval}')
+      ..addListener(_updateDirty);
     _tcpKeepAlive = TextEditingController(
       text: '${_initial.tcpKeepAliveInterval}',
     )..addListener(_updateDirty);
@@ -73,16 +80,14 @@ class _SshSettingsPageState extends State<SshSettingsPage> {
     state.write('ssh.privateKey', _key.text.trim());
     state.write('ssh.passphrase', _passphrase.text);
     state.write('ssh.keepAliveInterval', int.parse(_keepAlive.text));
-    state.write(
-      'ssh.tcpKeepAliveInterval',
-      int.parse(_tcpKeepAlive.text),
-    );
+    state.write('ssh.tcpKeepAliveInterval', int.parse(_tcpKeepAlive.text));
     if (mounted) setState(() => _dirty = false);
     Navigator.of(context).pop();
   }
 
   void _updateDirty() {
-    final dirty = _host.text.trim() != _initial.host ||
+    final dirty =
+        _host.text.trim() != _initial.host ||
         _port.text != '${_initial.port}' ||
         _user.text.trim() != _initial.user ||
         _password.text != _initial.password ||
@@ -242,8 +247,7 @@ class _SshSettingsPageState extends State<SshSettingsPage> {
                         controller: _tcpKeepAlive,
                         decoration: const InputDecoration(
                           labelText: 'TCP keep alive interval (seconds)',
-                          helperText:
-                              'Network TCP keep alive probes',
+                          helperText: 'Network TCP keep alive probes',
                         ),
                         keyboardType: TextInputType.number,
                         validator: (value) => _number(value, 1, 600),

@@ -33,7 +33,8 @@ class _FakeLog {
         final offset = args['offset'] as int;
         final head = args['head'] as String;
         final id = 'g$generation';
-        final reset = offset > content.length || (head.isNotEmpty && head != id);
+        final reset =
+            offset > content.length || (head.isNotEmpty && head != id);
         final from = reset ? 0 : offset;
         var end = from;
         var count = 0;
@@ -55,10 +56,7 @@ class _FakeLog {
 Future<(AppState, _FakeLog)> _open(WidgetTester tester, _FakeLog log) async {
   const channel = MethodChannel('bpb/core');
   final messenger = tester.binding.defaultBinaryMessenger;
-  messenger.setMockMethodCallHandler(
-    channel,
-    (call) async => log.handle(call),
-  );
+  messenger.setMockMethodCallHandler(channel, (call) async => log.handle(call));
   addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
   final state = AppState();
   addTearDown(state.dispose);

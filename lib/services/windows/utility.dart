@@ -56,7 +56,12 @@ class WindowsUtility {
   Future<Map<String, String>> versions() async {
     final client = await _ensure();
     final psiphon = '$_directory${Platform.pathSeparator}bpb-psiphon.exe';
-    final tor = [_directory, 'tor-expert', 'tor', 'tor.exe'].join(Platform.pathSeparator);
+    final tor = [
+      _directory,
+      'tor-expert',
+      'tor',
+      'tor.exe',
+    ].join(Platform.pathSeparator);
     final reports = await Future.wait([
       client.version(),
       _binaryVersion(psiphon, '-version'),
@@ -67,9 +72,9 @@ class WindowsUtility {
 
   static Future<String> _binaryVersion(String path, String argument) async {
     try {
-      final result = await Process.run(path, [argument]).timeout(
-        const Duration(seconds: 5),
-      );
+      final result = await Process.run(path, [
+        argument,
+      ]).timeout(const Duration(seconds: 5));
       if (result.exitCode != 0) return '';
       return '${result.stdout}${result.stderr}'.trim();
     } catch (_) {

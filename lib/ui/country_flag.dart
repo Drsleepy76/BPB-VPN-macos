@@ -18,11 +18,7 @@ class CountryFlag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => cf.CountryFlag.fromCountryCode(
-        countryCode.toUpperCase(),
-        theme: cf.ImageTheme(
-          width: width,
-          height: height,
-          shape: shape,
-        ),
-      );
+    countryCode.toUpperCase(),
+    theme: cf.ImageTheme(width: width, height: height, shape: shape),
+  );
 }

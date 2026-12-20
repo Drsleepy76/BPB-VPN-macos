@@ -35,10 +35,7 @@ class ChannelCoreTransport implements CoreTransport {
     try {
       rawResponse = await _channel.invokeMethod<String>(channelMethod, payload);
     } on PlatformException catch (error) {
-      throw CoreException(
-        error.message ?? error.code,
-        method: method,
-      );
+      throw CoreException(error.message ?? error.code, method: method);
     } on MissingPluginException catch (error) {
       throw CoreException(
         error.message ?? 'Core channel is not registered on this platform.',

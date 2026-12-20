@@ -24,11 +24,17 @@ void main() {
                 builder: (context) {
                   bodySize = Theme.of(context).textTheme.bodyMedium?.fontSize;
                   defaultTextSize = DefaultTextStyle.of(context).style.fontSize;
-                  monoSize = const TextStyle(fontFamily: 'monospace', fontSize: 12).fontSize;
+                  monoSize = const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12,
+                  ).fontSize;
                   return const Column(
                     children: [
                       Text('Baloo'),
-                      Text('Mono', style: TextStyle(fontFamily: 'monospace', fontSize: 12)),
+                      Text(
+                        'Mono',
+                        style: TextStyle(fontFamily: 'monospace', fontSize: 12),
+                      ),
                     ],
                   );
                 },
