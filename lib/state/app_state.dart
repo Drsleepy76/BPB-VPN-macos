@@ -733,21 +733,25 @@ class AppState extends ChangeNotifier {
 
   Future<void> reconnect() async {
     if (status == VpnStatus.disconnected) return connect();
-    // Starting again replaces the running session in the service.
-    needsReconnect = false;
+    error = null;
+    needsAdmin = false;
     final attempt = _attempt;
-    // Switching from Proxy to VPN mode needs the VPN permission.
-    if (!await VpnChannel.prepare(vpn: !proxyMode)) {
-      error = 'VPN permission denied';
-      notifyListeners();
-      return;
-    }
     try {
+      // Switching from Proxy to VPN mode needs the VPN permission (administrator rights on
+      // Windows).
+      if (!await VpnChannel.prepare(vpn: !proxyMode)) {
+        error = 'VPN permission denied';
+        notifyListeners();
+        return;
+      }
+      // Starting again replaces the running session in the service.
+      needsReconnect = false;
       await _start(attempt);
     } on _StartCancelled {
       // Disconnect was pressed meanwhile: it stops the running session itself.
     } catch (e) {
       error = e is StateError ? e.message : '$e';
+      needsAdmin = e is AdminRequired;
       notifyListeners();
     }
   }

@@ -44,28 +44,32 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
   }
 
-  testWidgets('connect fails with error when VLESS worker is below minWorkerVersion', (
-    tester,
-  ) async {
-    mockCoreChannel(tester);
-    final state = AppState()
-      ..cfAccounts = [_account(version: CloudflareApi.minWorkerVersion - 1)];
-    addTearDown(state.dispose);
+  testWidgets(
+    'connect fails with error when VLESS worker is below minWorkerVersion',
+    (tester) async {
+      mockCoreChannel(tester);
+      final state = AppState()
+        ..device = const DeviceSettings(appMode: AppMode.proxy)
+        ..cfAccounts = [_account(version: CloudflareApi.minWorkerVersion - 1)];
+      addTearDown(state.dispose);
 
-    await state.connect();
-    expect(state.status, VpnStatus.disconnected);
-    expect(
-      state.error,
-      'Update the worker first: Settings → Cloudflare accounts.',
-    );
-  });
+      await state.connect();
+      expect(state.status, VpnStatus.disconnected);
+      expect(
+        state.error,
+        'Update the worker first: Settings → Cloudflare accounts.',
+      );
+    },
+  );
 
   testWidgets('connect includes worker update failure reason when present', (
     tester,
   ) async {
     mockCoreChannel(tester);
     final acc = _account(version: CloudflareApi.minWorkerVersion - 1);
-    final state = AppState()..cfAccounts = [acc];
+    final state = AppState()
+      ..device = const DeviceSettings(appMode: AppMode.proxy)
+      ..cfAccounts = [acc];
     state.deployErrors[AppState.deploymentKey(acc, acc.deployments.first)] =
         "Can't reach Cloudflare.";
     addTearDown(state.dispose);

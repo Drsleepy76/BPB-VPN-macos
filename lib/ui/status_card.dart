@@ -21,7 +21,7 @@ const _rowHeight = 124.0;
 const _button = 116.0;
 
 /// Offers to relaunch the app elevated after VPN mode failed for lack of administrator rights.
-Future<void> _askAdmin(BuildContext context, AppState state) async {
+Future<void> askAdmin(BuildContext context, AppState state) async {
   final yes = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
@@ -538,7 +538,9 @@ class _PowerButtonState extends State<_PowerButton> {
                   // Always tappable: while connecting (Psiphon may search for a long time) it cancels.
                   onTap: () async {
                     await state.toggle();
-                    if (context.mounted && state.needsAdmin) _askAdmin(context, state);
+                    if (context.mounted && state.needsAdmin) {
+                      askAdmin(context, state);
+                    }
                   },
                   onHighlightChanged: (v) => setState(() => _pressed = v),
                   child: Center(

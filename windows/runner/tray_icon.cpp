@@ -313,11 +313,20 @@ void TrayIcon::DispatchMenuAction(UINT command_id) {
   if (channel_ == nullptr) {
     return;
   }
+  // A mode switch while connected only takes effect after "Apply" in the window: show it.
+  const bool switches_mode = command_id == kMenuVpn ||
+                             command_id == kMenuProxy ||
+                             command_id == kMenuSystemProxy;
+  const bool needs_apply =
+      switches_mode && status_ != "disconnected" && mode_ != action;
   flutter::EncodableMap arguments;
   arguments[flutter::EncodableValue("action")] =
       flutter::EncodableValue(action);
   channel_->InvokeMethod(
       "menuAction", std::make_unique<flutter::EncodableValue>(arguments));
+  if (needs_apply) {
+    RestoreMainWindow();
+  }
 }
 
 void TrayIcon::RestoreMainWindow() {
