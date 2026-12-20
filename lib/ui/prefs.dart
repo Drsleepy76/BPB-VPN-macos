@@ -229,33 +229,30 @@ class SettingsCard extends StatelessWidget {
       ),
       elevation: 0,
       clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: ListTileTheme.merge(
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 10,
-          ),
-          minTileHeight: 0,
-          minVerticalPadding: 10,
-          child: Column(
-            children: [
-              for (final (index, child) in children.indexed) ...[
-                child,
-                if (index < children.length - 1)
-                  Divider(
-                    height: 1,
-                    thickness: 0.75,
-                    color: Theme.of(context).colorScheme.outlineVariant
-                        .withValues(alpha: 0.75),
-                    indent: 16,
-                    endIndent: 16,
-                  ),
-              ],
-            ],
-          ),
-          titleTextStyle: Theme.of(context).textTheme.titleMedium,
+      child: ListTileTheme.merge(
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 24,
+          vertical: 10,
         ),
+        minTileHeight: 0,
+        minVerticalPadding: 10,
+        child: Column(
+          children: [
+            for (final (index, child) in children.indexed) ...[
+              child,
+              if (index < children.length - 1)
+                Divider(
+                  height: 1,
+                  thickness: 0.75,
+                  color: Theme.of(context).colorScheme.outlineVariant
+                      .withValues(alpha: 0.75),
+                  indent: 16,
+                  endIndent: 16,
+                ),
+            ],
+          ],
+        ),
+        titleTextStyle: Theme.of(context).textTheme.titleMedium,
       ),
     );
   }
