@@ -8,6 +8,8 @@ import sys
 import zipfile
 from pathlib import Path
 
+from buildutil import run
+
 ROOT = Path(__file__).resolve().parent.parent
 
 CORE_FILES = ("bpb-core.exe", "wintun.dll", "wintun-LICENSE.txt")
@@ -93,9 +95,14 @@ def main() -> None:
     parser.add_argument(
         "--stage-only",
         action="store_true",
-        help="Only stage files into runner/Release without creating the zip archive",
+        help="Skip the Flutter build and the zip: only stage files into runner/Release",
     )
     args = parser.parse_args()
+
+    if not args.stage_only:
+        # flutter is flutter.bat on Windows, which only a resolved path can launch without a shell
+        flutter = shutil.which("flutter") or sys.exit("flutter is not on PATH")
+        run([flutter, "build", "windows", "--release", "--no-pub"], ROOT)
 
     release = stage(args.arch)
     if not args.stage_only:

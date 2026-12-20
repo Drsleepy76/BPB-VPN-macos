@@ -76,10 +76,12 @@ runs:
         path: android/app/src/main/jniLibs
         merge-multiple: true
 
+    # Windows arm64: the stable manifest has no arm64 SDK, so use the master channel, which
+    # flutter-action installs from git and pins to the 3.47.7 tag.
     - name: Setup Flutter
       uses: subosito/flutter-action@v2
       with:
-        channel: stable
+        channel: master
         flutter-version: '3.47.7'
         cache: true
 
