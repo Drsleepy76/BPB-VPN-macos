@@ -44,7 +44,7 @@ BPB is licensed under the [GNU GPL v3.0](LICENSE). See [release notes](RELEASE_N
 
 ## Third-party components
 
-BPB bundles or builds on the following projects with some, each under its own license:
+BPB bundles or builds on the following projects, each under its own license:
 
 - [Tor Expert Bundle](https://www.torproject.org/download/tor/) ([BSD 3-Clause](https://gitlab.torproject.org/tpo/core/tor/-/blob/main/LICENSE)) and its bundled pluggable transports
 - [Psiphon tunnel core](https://github.com/Psiphon-Labs/psiphon-tunnel-core) ([GNU GPL v3.0](https://github.com/Psiphon-Labs/psiphon-tunnel-core/blob/master/LICENSE))
