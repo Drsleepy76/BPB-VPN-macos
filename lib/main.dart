@@ -7,11 +7,13 @@ import 'models/settings.dart';
 import 'services/windows/tray.dart';
 import 'state/app_state.dart';
 import 'ui/home_page.dart';
+import 'ui/license_page.dart';
 import 'ui/setup_wizard.dart';
 import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  registerBundledLicenses();
   final state = AppState();
   await state.init();
   await _initTray(state);

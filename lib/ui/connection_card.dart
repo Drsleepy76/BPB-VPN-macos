@@ -296,6 +296,7 @@ class _ModeSelector extends StatelessWidget {
       onSelected: (v) async {
         state.setVariant(v);
         if (v == ConnectionVariant.sniSpoof &&
+            state.proxyMode &&
             !await WindowsPlatform.isAdministrator() &&
             context.mounted) {
           await askAdmin(context, state);

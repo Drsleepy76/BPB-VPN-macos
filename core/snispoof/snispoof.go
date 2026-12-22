@@ -7,12 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"sync"
 	"time"
 
 	"github.com/sagernet/sing-box/common/tlsspoof"
+	xerrors "github.com/xtls/xray-core/common/errors"
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/transport/internet"
 )
@@ -80,7 +80,7 @@ func (s *Server) serve() {
 			if s.ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
 				return
 			}
-			log.Print("snispoof: accept: ", err)
+			xerrors.LogWarning(s.ctx, "snispoof: accept: ", err)
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
@@ -98,24 +98,26 @@ func (s *Server) handle(client net.Conn) {
 	// Xray's system dialer, so the TUN's outbound interface binding applies to this dial too.
 	server, err := internet.DialSystem(ctx, s.target, nil)
 	if err != nil {
-		log.Print("snispoof: ", err)
+		xerrors.LogWarning(ctx, "snispoof: dial: ", err)
 		return
 	}
 	defer server.Close()
+	xerrors.LogWarning(ctx, "snispoof: connected ", server.LocalAddr(), " -> ", server.RemoteAddr())
 	// Must wrap before anything is written to server.
 	spoofed, err := s.wrap(server)
 	if err != nil {
-		log.Print("snispoof: ", err)
+		xerrors.LogWarning(ctx, "snispoof: wrap: ", err)
 		return
 	}
 
 	done := make(chan struct{}, 2)
-	relay := func(dst io.Writer, src io.Reader) {
-		io.Copy(dst, src)
+	relay := func(dir string, dst io.Writer, src io.Reader) {
+		n, err := io.Copy(dst, src)
+		xerrors.LogWarning(s.ctx, "snispoof: ", dir, " ", n, " bytes, err: ", err)
 		done <- struct{}{}
 	}
-	go relay(spoofed, client)
-	go relay(client, server)
+	go relay("up", spoofed, client)
+	go relay("down", client, server)
 
 	finished := 0
 	select {

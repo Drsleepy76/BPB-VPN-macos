@@ -258,6 +258,13 @@ class AppState extends ChangeNotifier {
   /// Proxy modes use the local SOCKS/HTTP proxy without a device-wide VPN tunnel.
   bool get proxyMode => device.appMode != AppMode.vpn;
 
+  /// SNI Spoof's packet injection (WinDivert) crashes Windows while the VPN tunnel is up.
+  bool get spoofBlocked =>
+      !proxyMode && variant == ConnectionVariant.sniSpoof;
+
+  static const _spoofBlockedMessage =
+      'SNI Spoof does not work in VPN mode yet. Use Proxy or System Proxy mode.';
+
   /// Windows: also sets the system proxy while connected.
   bool get systemProxyMode => device.appMode == AppMode.systemProxy;
 
@@ -651,6 +658,11 @@ class AppState extends ChangeNotifier {
     final attempt = ++_attempt;
     error = null;
     needsAdmin = false;
+    if (spoofBlocked) {
+      error = _spoofBlockedMessage;
+      notifyListeners();
+      return;
+    }
     // Windows VPN mode and SNI Spoof need administrator rights: ask before showing any progress.
     if (await _lacksAdmin()) {
       if (attempt != _attempt) return;
@@ -743,6 +755,11 @@ class AppState extends ChangeNotifier {
     error = null;
     needsAdmin = false;
     final attempt = _attempt;
+    if (spoofBlocked) {
+      error = _spoofBlockedMessage;
+      notifyListeners();
+      return;
+    }
     try {
       if (await _lacksAdmin()) {
         error = AdminRequired().message;

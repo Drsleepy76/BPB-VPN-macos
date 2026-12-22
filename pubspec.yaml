@@ -2,7 +2,7 @@ name: bpb
 description: "Cross-platform VPN client."
 publish_to: "none"
 
-version: 1.4.0+11
+version: 1.4.1+12
 
 environment:
   sdk: ^3.13.5
@@ -34,6 +34,7 @@ flutter:
     - worker/worker.min.js
     # Shown in Settings → About → License.
     - LICENSE
+    - assets/licenses/third_party.txt
     # The status bar icon (android/…/drawable-*/ic_stat_vpn.png), for the home page title;
     # the 1.5x–4.0x folders hold the denser copies.
     - assets/icons/ic_stat_vpn.png

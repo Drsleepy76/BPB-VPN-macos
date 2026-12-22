@@ -74,6 +74,7 @@ def package(arch: str, version: str, release: Path) -> Path:
             sys.exit(f"Windows release is missing required file: {name}")
 
     shutil.copy2(ROOT / "LICENSE", release / "LICENSE")
+    shutil.copy2(ROOT / "assets/licenses/third_party.txt", release / "THIRD_PARTY_LICENSES.txt")
 
     dist = ROOT / "dist"
     dist.mkdir(parents=True, exist_ok=True)

@@ -27,7 +27,7 @@ Use the **universal APK** if you are unsure which download to choose for Android
 Most users can begin with the defaults. If a connection needs adjustment, BPB brings the relevant controls together:
 
 - Choose or scan clean IPs, endpoints, Tor bridges, and tune SNI and TLS fingerprint settings.
-- Enable TCP fragmentation or UDP obfuscation where they help your network.
+- Enable TCP fragmentation, UDP obfuscation, ECH connection or SNI Spoof where they help your network.
 - Configure traffic splitting (routing), DNS, IPv4/IPv6, or proxy only selected apps.
 - Import supported v2ray links or WireGuard configurations as chain proxies.
 - Review live connection logs and export or share settings with others.
@@ -49,3 +49,7 @@ BPB bundles or builds on the following projects, each under its own license:
 - [Tor Expert Bundle](https://www.torproject.org/download/tor/) ([BSD 3-Clause](https://gitlab.torproject.org/tpo/core/tor/-/blob/main/LICENSE)) and its bundled pluggable transports
 - [Psiphon tunnel core](https://github.com/Psiphon-Labs/psiphon-tunnel-core) ([GNU GPL v3.0](https://github.com/Psiphon-Labs/psiphon-tunnel-core/blob/master/LICENSE))
 - [Xray-core](https://github.com/XTLS/Xray-core) ([MPL 2.0](https://github.com/XTLS/Xray-core/blob/main/LICENSE))
+- [sing-box](https://github.com/SagerNet/sing-box) ([GNU GPL v3.0 or later](https://github.com/SagerNet/sing-box/blob/v1.14.8/LICENSE)), used for SNI spoofing
+- [WinDivert](https://github.com/basil00/WinDivert) ([LGPL v3 or GPL v2](https://github.com/basil00/WinDivert/blob/master/LICENSE)), Windows packet injection
+- [Wintun](https://www.wintun.net) (Prebuilt Binaries License), Windows VPN adapter
+- [Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules) ([GNU GPL v3.0](https://github.com/Chocolate4U/Iran-v2ray-rules/blob/HEAD/LICENSE)), routing data

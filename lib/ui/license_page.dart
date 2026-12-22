@@ -1,5 +1,22 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
+
+/// Adds what the core, Psiphon and the bundled binaries and data are made of to Flutter's
+/// license page, from the file scripts/gen_licenses.py writes.
+void registerBundledLicenses() {
+  LicenseRegistry.addLicense(() async* {
+    final text = await rootBundle.loadString(
+      'assets/licenses/third_party.txt',
+    );
+    for (final entry in text.split(RegExp('^@@@ ', multiLine: true)).skip(1)) {
+      final end = entry.indexOf('\n');
+      yield LicenseEntryWithLineBreaks([
+        entry.substring(0, end),
+      ], entry.substring(end + 1));
+    }
+  });
+}
 
 /// The app's GPL-3.0 license, plus the third-party licenses of bundled packages.
 class LicensePageView extends StatelessWidget {
@@ -32,7 +49,8 @@ class LicensePageView extends StatelessWidget {
                 Text(
                   'BPB is free software: you can redistribute it and/or modify it under the terms of the '
                   'GNU General Public License as published by the Free Software Foundation, version 3. '
-                  'It includes code adapted from BPB-Worker-Panel (GPL-3.0) and uses Xray-core.',
+                  'It includes code adapted from BPB-Worker-Panel (GPL-3.0) and uses Xray-core '
+                  'and sing-box. BPB is not affiliated with these projects.',
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
                 const SizedBox(height: 12),
