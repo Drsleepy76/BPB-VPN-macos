@@ -118,7 +118,9 @@ List<inbound.Inbound> localInbounds(
     if (ctx.isVpnMode)
       inbound.Tun(
         tag: 'tun-in',
-        name: 'bpb',
+        // Xray derives the Wintun device instance GUID from the adapter name, so
+        // a fixed Windows name would keep reusing the same possibly stale device.
+        name: ctx.isWindows ? _windowsTunName(ctx) : 'bpb',
         mtu: ctx.isWindows ? 1500 : device.mtu,
         sniffing: ctx.isWindows
             ? const inbound.Sniffing(destOverride: ['http', 'tls'])
@@ -141,3 +143,8 @@ List<inbound.Inbound> localInbounds(
     ),
   ];
 }
+
+/// A fresh Windows adapter name per build, so Xray's name-derived Wintun device
+/// GUID does not reuse a stale or failed device instance.
+String _windowsTunName(XrayContext ctx) =>
+    'bpb-${ctx.random.nextInt(1 << 32).toRadixString(16).padLeft(8, '0')}';

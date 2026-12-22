@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:bpb/models/settings.dart';
 import 'package:bpb/services/chain_proxy.dart';
@@ -305,14 +306,16 @@ void main() {
   test(
     'Windows TUN uses system routes and blocks traffic outside the tunnel',
     () async {
-      final config = await XrayConfigBuilder(
+      final tunBuilder = XrayConfigBuilder(
         const Profile(),
         const DeviceSettings(),
         isWindows: true,
         worker: worker,
         uuid: uuid,
         resolver: fakeResolve,
-      ).build(ConnectionMode.worker);
+        random: Random(1),
+      );
+      final config = await tunBuilder.build(ConnectionMode.worker);
       final tun = (config.config['inbounds'] as List).first as Map;
       expect(tun['tag'], 'tun-in');
       expect(tun['sniffing'], {
@@ -320,8 +323,10 @@ void main() {
         'routeOnly': true,
         'destOverride': ['http', 'tls'],
       });
-      expect(tun['settings'], {
-        'name': 'bpb',
+      final settings = tun['settings'] as Map;
+      expect(settings['name'], matches(RegExp(r'^bpb-[0-9a-f]{8}$')));
+      expect(settings, {
+        'name': settings['name'],
         'MTU': 1500,
         'gateway': ['10.0.0.1/16'],
         'dns': ['1.1.1.1'],
@@ -329,6 +334,9 @@ void main() {
         'autoSystemWfpBlockLeak': ['allexceptlan'],
         'autoOutboundsInterface': 'auto',
       });
+      final next = await tunBuilder.build(ConnectionMode.worker);
+      final nextTun = (next.config['inbounds'] as List).first as Map;
+      expect((nextTun['settings'] as Map)['name'], isNot(settings['name']));
       final rules = config.config['routing']['rules'] as List;
       expect(rules.first['inboundTag'], ['tun-in']);
       expect(rules.first['outboundTag'], 'direct');
