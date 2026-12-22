@@ -41,6 +41,13 @@
 //	ssh.stop                                 {running}
 //	ssh.state                                {running}
 //	ssh.hostKey                              {hostKey} for the app to remember, "" if none yet
+//	snispoof.start {listen, connect, sni, method?}
+//	                                         Starts the SNI spoofing forwarder from listen to
+//	                                         connect, which an Xray outbound dials. Needs
+//	                                         administrator/root rights. Start it before Xray; it
+//	                                         runs until snispoof.stop. {running}
+//	snispoof.stop                            {running}
+//	snispoof.state                           {running}
 //	psiphon.start {binary, dataDir, config} Runs Psiphon: {session, running}. binary and dataDir
 //	                                         are absolute paths. config is the complete Psiphon
 //	                                         config object, generated ready-made by the app; the
@@ -80,7 +87,7 @@
 //	                                           error   message: an error it reported
 //	                                           exited  the last event; message says why, "" when
 //	                                                   stop ended it
-//	vpn.start {config, tunFd?, verify?, ssh?, psiphon?, tor?}
+//	vpn.start {config, tunFd?, verify?, ssh?, psiphon?, tor?, sniSpoof?}
 //	                                         Runs a whole connection and returns at once: SSH (ssh,
 //	                                         the ssh.start params), then Xray (config and tunFd as
 //	                                         in xray.start; its log goes to the xray log), then the

@@ -244,7 +244,11 @@ class AppState extends ChangeNotifier {
       ConnectionMode.warp => device.warpVariant,
       _ => null,
     };
-    if (Platform.isWindows && name == ConnectionVariant.browserDialer.name) {
+    // Browser Dialer needs Android's WebView, SNI Spoof raw packets (Windows, elevated).
+    final unsupported = Platform.isWindows
+        ? ConnectionVariant.browserDialer
+        : ConnectionVariant.sniSpoof;
+    if (name == unsupported.name) {
       return ConnectionVariant.normal;
     }
     return ConnectionVariant.values.asNameMap()[name] ??
@@ -647,10 +651,8 @@ class AppState extends ChangeNotifier {
     final attempt = ++_attempt;
     error = null;
     needsAdmin = false;
-    // Windows VPN mode needs administrator rights: ask before showing any progress.
-    if (Platform.isWindows &&
-        !proxyMode &&
-        !await WindowsPlatform.isAdministrator()) {
+    // Windows VPN mode and SNI Spoof need administrator rights: ask before showing any progress.
+    if (await _lacksAdmin()) {
       if (attempt != _attempt) return;
       error = AdminRequired().message;
       needsAdmin = true;
@@ -711,8 +713,13 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  /// True when the last connect failed only because Windows VPN mode needs administrator rights.
+  /// True when the last connect failed only for lack of administrator rights.
   bool needsAdmin = false;
+
+  Future<bool> _lacksAdmin() async =>
+      Platform.isWindows &&
+      (!proxyMode || variant == ConnectionVariant.sniSpoof) &&
+      !await WindowsPlatform.isAdministrator();
 
   /// Relaunches the app elevated and quits this copy. False when the user declined the UAC prompt.
   Future<bool> restartAsAdmin() async {
@@ -737,6 +744,12 @@ class AppState extends ChangeNotifier {
     needsAdmin = false;
     final attempt = _attempt;
     try {
+      if (await _lacksAdmin()) {
+        error = AdminRequired().message;
+        needsAdmin = true;
+        notifyListeners();
+        return;
+      }
       // Switching from Proxy to VPN mode needs the VPN permission (administrator rights on
       // Windows).
       if (!await VpnChannel.prepare(vpn: !proxyMode)) {
@@ -816,6 +829,7 @@ class AppState extends ChangeNotifier {
       browserDialer:
           mode == ConnectionMode.worker &&
           variant == ConnectionVariant.browserDialer,
+      sniSpoof: build.sniSpoof,
       verifyConnection: mode.verifiesConnection,
     );
     // Disconnect was pressed while the platform was starting (its stop found nothing to stop

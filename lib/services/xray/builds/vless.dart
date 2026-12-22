@@ -92,6 +92,58 @@ Future<XrayBuild> buildVlessBrowserDialer(
   );
 }
 
+/// The port of the core's SNI spoofing forwarder (see core/snispoof).
+const _sniSpoofPort = 40443;
+
+/// One outbound to the forwarder, which connects to the configured `connect` endpoint and
+/// sends a fake ClientHello ahead of Xray's.
+Future<XrayBuild> buildVlessSniSpoof(
+  XrayContext ctx,
+  ActiveWorker worker,
+  List<outbound.Outbound> chain,
+) async {
+  final vless = ctx.vless;
+  final spoof = vless.sniSpoof;
+  final host = worker.customDomain ?? worker.host;
+  final fragment = spoof.fragment;
+  final proxy = outbound.Vless(
+    tag: 'proxy',
+    address: '127.0.0.1',
+    port: _sniSpoofPort,
+    id: ctx.uuid,
+    streamSettings: StreamSettings(
+      network: Ws(host: host, path: '/?ed=2560'),
+      security: Tls(
+        serverName: host,
+        fingerprint: vless.tlsFingerprint,
+        alpn: ['http/1.1'],
+        cipherSuites: vless.tlsFingerprint == 'unsafe'
+            ? unsafeCipherSuites
+            : null,
+      ),
+      finalmask: fragment == null
+          ? null
+          : FinalMask(tcp: fragmentMasks([fragment])),
+    ),
+  );
+  final build = await assemble(
+    ctx,
+    outbounds: [...chain, proxy],
+    isBalancer: false,
+    outboundAddrs: const [],
+  );
+  return XrayBuild(
+    build.config,
+    probeOutboundTag: build.probeOutboundTag,
+    sniSpoof: {
+      'listen': '127.0.0.1:$_sniSpoofPort',
+      'connect': spoof.connect,
+      'sni': spoof.fakeSni,
+      'method': spoof.method,
+    },
+  );
+}
+
 /// A balancer over every worker address / port pair (Best Ping).
 Future<XrayBuild> buildVlessBestPing(
   XrayContext ctx,

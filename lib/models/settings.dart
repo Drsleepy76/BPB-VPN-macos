@@ -566,6 +566,77 @@ class CustomCdnSettings {
   };
 }
 
+/// The SNI Spoof variant: the core's forwarder and the fragments of the outbound through it.
+class SniSpoofSettings {
+  static const methods = [
+    'wrong-ack',
+    'wrong-md5',
+    'wrong-sequence',
+    'wrong-checksum',
+    'wrong-timestamp',
+  ];
+
+  final String method;
+  final String fakeSni;
+  final String connect;
+
+  /// Null: fragment off.
+  final FragmentPackets? packets;
+  final List<Range> lengths;
+  final List<Range> delays;
+  final Range maxSplit;
+
+  const SniSpoofSettings({
+    this.method = 'wrong-ack',
+    this.fakeSni = 'www.speedtest.net',
+    this.connect = '104.17.148.22:443',
+    this.packets = FragmentPackets.first1,
+    this.lengths = const [Range(1, 3)],
+    this.delays = const [Range(1, 3)],
+    this.maxSplit = const Range.single(0),
+  });
+
+  static SniSpoofSettings parse(Object? v) {
+    final j = _map(v);
+    const d = SniSpoofSettings();
+    final lengths = Range.parseList(j['lengths'], d.lengths);
+    final delays = Range.parseList(j['delays'], d.delays);
+    return SniSpoofSettings(
+      method: _choice(j['method'], methods.toSet(), d.method),
+      fakeSni: _str(j['fakeSni'], d.fakeSni),
+      connect: _str(j['connect'], d.connect),
+      packets: j['packets'] == 'off'
+          ? null
+          : j['packets'] == null
+          ? d.packets
+          : FragmentPackets.parse(j['packets']),
+      lengths: lengths.isEmpty ? d.lengths : lengths,
+      delays: delays.isEmpty ? d.delays : delays,
+      maxSplit: Range.parse(j['maxSplit'], d.maxSplit),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'method': method,
+    'fakeSni': fakeSni,
+    'connect': connect,
+    'packets': packets?.json ?? 'off',
+    'lengths': lengths.map((r) => r.toJson()).toList(),
+    'delays': delays.map((r) => r.toJson()).toList(),
+    'maxSplit': maxSplit.toJson(),
+  };
+
+  /// The fragment of the outbound; null when off.
+  Fragment? get fragment => packets == null
+      ? null
+      : Fragment(
+          packets: packets!,
+          lengths: lengths,
+          delays: delays,
+          maxSplit: maxSplit,
+        );
+}
+
 class VlessSettings {
   final List<int> ports;
   final List<String> cleanIps;
@@ -576,6 +647,7 @@ class VlessSettings {
   final bool enableTcpFastOpen;
   final EchSettings ech;
   final CustomCdnSettings customCdn;
+  final SniSpoofSettings sniSpoof;
 
   /// "host:port" of a TLS TCP relay in front of Cloudflare; not used with fragment.
   final String? upstreamProxy;
@@ -596,6 +668,7 @@ class VlessSettings {
     this.enableTcpFastOpen = false,
     this.ech = const EchSettings(),
     this.customCdn = const CustomCdnSettings(),
+    this.sniSpoof = const SniSpoofSettings(),
     this.upstreamProxy,
     this.proxyIps = const [],
     this.fallbackUrl,
@@ -612,6 +685,7 @@ class VlessSettings {
       enableTcpFastOpen: _bool(j['enableTcpFastOpen'], d.enableTcpFastOpen),
       ech: EchSettings.parse(j['ech']),
       customCdn: CustomCdnSettings.parse(j['customCdn']),
+      sniSpoof: SniSpoofSettings.parse(j['sniSpoof']),
       upstreamProxy: _strOrNull(j['upstreamProxy']),
       proxyIps: _strList(j['proxyIps'], d.proxyIps),
       fallbackUrl: _strOrNull(j['fallbackUrl']),
@@ -626,6 +700,7 @@ class VlessSettings {
     'enableTcpFastOpen': enableTcpFastOpen,
     'ech': ech.toJson(),
     'customCdn': customCdn.toJson(),
+    'sniSpoof': sniSpoof.toJson(),
     'upstreamProxy': upstreamProxy,
     'proxyIps': proxyIps,
     'fallbackUrl': fallbackUrl,
@@ -1331,7 +1406,7 @@ class DeviceSettings {
           connection['workerVariant'],
           legacyVariant('fragment', 'fragment'),
         ),
-        const {'normal', 'fragment', 'browserDialer'},
+        const {'normal', 'fragment', 'browserDialer', 'sniSpoof'},
         d.workerVariant,
       ),
       warpVariant: _choice(

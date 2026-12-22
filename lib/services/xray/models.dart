@@ -43,12 +43,13 @@ enum ConnectionVariant {
   normal,
   fragment,
   obfuscated,
-  browserDialer;
+  browserDialer,
+  sniSpoof;
 
   /// The variants [mode] offers.
   static List<ConnectionVariant> of(ConnectionMode mode) =>
       mode == ConnectionMode.worker
-      ? const [normal, fragment, browserDialer]
+      ? const [normal, fragment, browserDialer, sniSpoof]
       : const [normal, obfuscated];
 
   String label(ConnectionMode mode) {
@@ -57,6 +58,7 @@ enum ConnectionVariant {
         normal => 'Normal',
         fragment => 'Fragment',
         browserDialer => 'Browser Dialer',
+        sniSpoof => 'SNI Spoof',
         obfuscated => 'Obfuscated',
       };
     }
@@ -65,6 +67,7 @@ enum ConnectionVariant {
       obfuscated => 'Obfuscated',
       fragment => 'Fragment',
       browserDialer => 'Browser Dialer',
+      sniSpoof => 'SNI Spoof',
     };
   }
 }
@@ -95,9 +98,16 @@ enum ServerlessMode {
 class XrayBuild {
   final Map<String, dynamic> config;
 
+  /// The core's `snispoof.start` params, when the config dials through the forwarder.
+  final Map<String, dynamic>? sniSpoof;
+
   /// `routing` leaves probe dials to Xray so balancers and route rules still apply.
   final String probeOutboundTag;
-  const XrayBuild(this.config, {this.probeOutboundTag = 'routing'});
+  const XrayBuild(
+    this.config, {
+    this.probeOutboundTag = 'routing',
+    this.sniSpoof,
+  });
 }
 
 typedef HostResolver = Future<List<String>> Function(

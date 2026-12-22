@@ -7,7 +7,9 @@ import '../models/settings.dart';
 import '../services/chain_proxy.dart';
 import '../services/xray/models.dart';
 import '../state/app_state.dart';
+import '../services/windows/platform.dart';
 import 'chip_menu.dart';
+import 'status_card.dart' show askAdmin;
 import 'country_flag.dart';
 import 'theme.dart';
 
@@ -282,12 +284,23 @@ class _ModeSelector extends StatelessWidget {
     return ChipMenu(
       values: ConnectionVariant.of(state.mode)
           .where(
-            (v) => !Platform.isWindows || v != ConnectionVariant.browserDialer,
+            (v) =>
+                v !=
+                (Platform.isWindows
+                    ? ConnectionVariant.browserDialer
+                    : ConnectionVariant.sniSpoof),
           )
           .toList(),
       selected: state.variant,
       label: (v) => v.label(state.mode),
-      onSelected: state.setVariant,
+      onSelected: (v) async {
+        state.setVariant(v);
+        if (v == ConnectionVariant.sniSpoof &&
+            !await WindowsPlatform.isAdministrator() &&
+            context.mounted) {
+          await askAdmin(context, state);
+        }
+      },
       enabled: !state.isBusy,
     );
   }

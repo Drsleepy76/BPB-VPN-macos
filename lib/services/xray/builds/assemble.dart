@@ -101,7 +101,7 @@ Future<XrayBuild> assemble(
             ),
           )
         : null,
-    policy: const Policy(levels: {0: Level(handshake: 4)}),
+    policy: const Policy(levels: {0: Level(handshake: 15)}),
   );
   return XrayBuild(config.toJson());
 }

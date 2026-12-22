@@ -144,6 +144,7 @@ class CoreClient {
     int tunFd = 0,
     bool verify = false,
     Map<String, dynamic>? ssh,
+    Map<String, dynamic>? sniSpoof,
     Map<String, dynamic>? psiphon,
     Map<String, dynamic>? tor,
   }) async {
@@ -152,6 +153,7 @@ class CoreClient {
       'tunFd': tunFd,
       'verify': verify,
       'ssh': ?ssh,
+      'sniSpoof': ?sniSpoof,
       'psiphon': ?psiphon,
       'tor': ?tor,
     });
@@ -213,6 +215,25 @@ class CoreClient {
   Future<bool> sshState() async {
     final data = await _transport.send('ssh.state');
     return _readRunning(data, 'ssh.state');
+  }
+
+  /// Starts the SNI spoofing forwarder (listen, connect, sni, method). Start it
+  /// before Xray.
+  Future<bool> startSniSpoof(Map<String, dynamic> settings) async {
+    final data = await _transport.send('snispoof.start', settings);
+    return _readRunning(data, 'snispoof.start');
+  }
+
+  /// Stops the SNI spoofing forwarder. Stop after Xray.
+  Future<bool> stopSniSpoof() async {
+    final data = await _transport.send('snispoof.stop');
+    return _readRunning(data, 'snispoof.stop');
+  }
+
+  /// Returns whether the SNI spoofing forwarder is running.
+  Future<bool> sniSpoofState() async {
+    final data = await _transport.send('snispoof.state');
+    return _readRunning(data, 'snispoof.state');
   }
 
   /// Returns the SSH server's host key (`SHA256:...`), or `""` if none yet.

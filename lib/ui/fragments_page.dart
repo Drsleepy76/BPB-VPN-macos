@@ -156,16 +156,17 @@ class _FragmentsPageState extends State<FragmentsPage> {
 
 // region drafts
 
-class _RangeDraft {
+/// The text of a min-max row.
+class RangeDraft {
   final TextEditingController min;
   final TextEditingController max;
 
-  _RangeDraft(String minValue, String maxValue)
+  RangeDraft(String minValue, String maxValue)
     : min = TextEditingController(text: minValue),
       max = TextEditingController(text: maxValue);
 
-  factory _RangeDraft.of(Range? r) =>
-      r == null ? _RangeDraft('', '') : _RangeDraft('${r.min}', '${r.max}');
+  factory RangeDraft.of(Range? r) =>
+      r == null ? RangeDraft('', '') : RangeDraft('${r.min}', '${r.max}');
 
   bool get isEmpty => min.text.trim().isEmpty && max.text.trim().isEmpty;
 
@@ -188,9 +189,9 @@ class _RangeDraft {
 
 class _FragmentDraft {
   FragmentPackets packets;
-  final List<_RangeDraft> lengths;
-  final List<_RangeDraft> delays;
-  final _RangeDraft maxSplit;
+  final List<RangeDraft> lengths;
+  final List<RangeDraft> delays;
+  final RangeDraft maxSplit;
 
   _FragmentDraft(this.packets, this.lengths, this.delays, this.maxSplit);
 
@@ -198,13 +199,13 @@ class _FragmentDraft {
     f.packets,
     [
       for (final r in f.lengths.isEmpty ? const [Range(100, 200)] : f.lengths)
-        _RangeDraft.of(r),
+        RangeDraft.of(r),
     ],
     [
       for (final r in f.delays.isEmpty ? const [Range.single(1)] : f.delays)
-        _RangeDraft.of(r),
+        RangeDraft.of(r),
     ],
-    _RangeDraft.of(f.maxSplit),
+    RangeDraft.of(f.maxSplit),
   );
 
   Map<String, dynamic> toJson() => {
@@ -338,7 +339,7 @@ class _FragmentCardState extends State<_FragmentCard> {
                   onChanged: (v) =>
                       _update(() => f.packets = v ?? FragmentPackets.tlsHello),
                 ),
-                _RangeList(
+                RangeList(
                   title: 'Lengths',
                   addLabel: 'Add length',
                   itemLabel: 'Length',
@@ -346,7 +347,7 @@ class _FragmentCardState extends State<_FragmentCard> {
                   minValue: 0,
                   onChanged: () => _update(() {}),
                 ),
-                _RangeList(
+                RangeList(
                   title: 'Delays (ms)',
                   addLabel: 'Add delay',
                   itemLabel: 'Delay',
@@ -357,7 +358,7 @@ class _FragmentCardState extends State<_FragmentCard> {
                 const SizedBox(height: kFieldGap),
                 Text('Max split', style: theme.textTheme.labelLarge),
                 const SizedBox(height: 8),
-                _RangeRow(
+                RangeRow(
                   range: f.maxSplit,
                   label: 'Max split',
                   minValue: 0,
@@ -374,17 +375,18 @@ class _FragmentCardState extends State<_FragmentCard> {
 }
 
 /// A list of min-max rows with an add button; rows after the first can be removed.
-class _RangeList extends StatelessWidget {
+class RangeList extends StatelessWidget {
   final String title;
   final String addLabel;
 
   /// Each row's field label ("Length" → "Length min" / "Length max"), as on the noise cards.
   final String itemLabel;
-  final List<_RangeDraft> ranges;
+  final List<RangeDraft> ranges;
   final int minValue;
   final VoidCallback onChanged;
 
-  const _RangeList({
+  const RangeList({
+    super.key,
     required this.title,
     required this.addLabel,
     required this.itemLabel,
@@ -407,7 +409,7 @@ class _RangeList extends StatelessWidget {
             TextButton.icon(
               onPressed: () {
                 final last = ranges.last;
-                ranges.add(_RangeDraft(last.min.text, last.max.text));
+                ranges.add(RangeDraft(last.min.text, last.max.text));
                 onChanged();
               },
               icon: const Icon(Symbols.add_rounded, size: 18),
@@ -418,7 +420,7 @@ class _RangeList extends StatelessWidget {
         for (var i = 0; i < ranges.length; i++)
           Padding(
             padding: EdgeInsets.only(top: i == 0 ? 8 : kFieldGap),
-            child: _RangeRow(
+            child: RangeRow(
               key: ObjectKey(ranges[i]),
               range: ranges[i],
               label: itemLabel,
@@ -437,15 +439,15 @@ class _RangeList extends StatelessWidget {
   }
 }
 
-class _RangeRow extends StatelessWidget {
-  final _RangeDraft range;
+class RangeRow extends StatelessWidget {
+  final RangeDraft range;
   final String label;
   final int minValue;
   final bool optional;
   final VoidCallback onChanged;
   final VoidCallback? onRemove;
 
-  const _RangeRow({
+  const RangeRow({
     super.key,
     required this.range,
     required this.label,

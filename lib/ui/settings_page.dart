@@ -28,6 +28,7 @@ import 'per_app_page.dart';
 import 'prefs.dart';
 import 'routing_page.dart';
 import 'tor_bridges_page.dart';
+import 'sni_spoof_page.dart';
 import 'ssh_settings_page.dart';
 
 class SettingsPage extends StatelessWidget {
@@ -235,6 +236,16 @@ class SettingsPage extends StatelessWidget {
                 icon: Symbols.fingerprint_rounded,
               ),
               if (state.worker != null) const _CustomDomainTile(),
+              if (Platform.isWindows)
+                ListTile(
+                  leading: const Icon(Symbols.theater_comedy_rounded),
+                  title: const Text('SNI Spoofing'),
+                  subtitle: Text(p.vless.sniSpoof.fakeSni),
+                  trailing: const Icon(Symbols.chevron_right_rounded),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const SniSpoofPage()),
+                  ),
+                ),
               const SwitchPref(
                 'vless.customCdn.enabled',
                 'Custom CDN',

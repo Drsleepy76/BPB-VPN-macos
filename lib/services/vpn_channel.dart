@@ -113,6 +113,7 @@ class VpnChannel {
     Map<String, dynamic>? psiphonConfig,
     String? sshConfig,
     bool browserDialer = false,
+    Map<String, dynamic>? sniSpoof,
     bool verifyConnection = false,
     bool systemProxy = false,
   }) async {
@@ -135,6 +136,7 @@ class VpnChannel {
         proxyOnly: proxyOnly,
         verify: verifyConnection,
         sshConfig: sshConfig,
+        sniSpoof: sniSpoof,
         controlled: controlled,
       );
       if (systemProxy) {

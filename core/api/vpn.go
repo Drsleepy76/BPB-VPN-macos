@@ -11,6 +11,7 @@ import (
 	"bpb/core/logs"
 	"bpb/core/psiphon"
 	"bpb/core/session"
+	"bpb/core/snispoof"
 	sshproxy "bpb/core/ssh"
 	"bpb/core/tor"
 )
@@ -27,6 +28,8 @@ type vpnStartParams struct {
 	SSH     *sshproxy.Config `json:"ssh,omitempty"`
 	Psiphon *psiphon.Options `json:"psiphon,omitempty"`
 	Tor     *tor.Options     `json:"tor,omitempty"`
+
+	SniSpoof *snispoof.Config `json:"sniSpoof,omitempty"`
 }
 
 func vpnStart(c *Core, p vpnStartParams) (any, error) {
@@ -83,6 +86,25 @@ func (c *Core) vpnSteps(p vpnStartParams, xrayConfig json.RawMessage, store *log
 		// The connection check is the flow's (Steps.Verify), not xray.start's early probe.
 		_, err := startXray(c, startParams{Config: xrayConfig, TunFd: p.TunFd})
 		return err
+	}
+
+	// The SNI spoofing forwarder lives exactly as long as the Xray that dials it.
+	if p.SniSpoof != nil {
+		settings, startXrayStep := *p.SniSpoof, steps.StartXray
+		steps.StartXray = func(ctx context.Context) error {
+			if _, err := snispoofStart(c, settings); err != nil {
+				return fmt.Errorf("SNI spoofing failed: %w", err)
+			}
+			if err := startXrayStep(ctx); err != nil {
+				c.stopSniSpoof()
+				return err
+			}
+			return nil
+		}
+		steps.StopXray = func() error {
+			defer c.stopSniSpoof()
+			return c.controller.Stop()
+		}
 	}
 
 	logName := ""

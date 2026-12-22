@@ -12,6 +12,7 @@ import (
 	"bpb/core/connection"
 	"bpb/core/logs"
 	"bpb/core/session"
+	"bpb/core/snispoof"
 	sshproxy "bpb/core/ssh"
 	"bpb/core/xray"
 )
@@ -32,6 +33,9 @@ type Core struct {
 
 	sshMu     sync.Mutex
 	sshServer *sshproxy.Server
+
+	spoofMu     sync.Mutex
+	spoofServer *snispoof.Server
 
 	logsMu sync.Mutex
 	logs   *logs.Store
@@ -69,6 +73,7 @@ func (c *Core) Close() error {
 	torErr := c.tor.Stop()
 	err := c.controller.Stop()
 	c.stopSSH() // after Xray, whose outbound may go through it
+	c.stopSniSpoof()
 	var errs []error
 	if psiphonErr != nil {
 		errs = append(errs, fmt.Errorf("stop psiphon: %w", psiphonErr))
@@ -131,6 +136,10 @@ var methods = map[string]handler{
 	"ssh.stop":    method(sshStop),
 	"ssh.state":   method(sshState),
 	"ssh.hostKey": method(sshHostKey),
+
+	"snispoof.start": method(snispoofStart),
+	"snispoof.stop":  method(snispoofStop),
+	"snispoof.state": method(snispoofState),
 
 	"psiphon.start": method(psiphonStart),
 	"psiphon.stop":  method(psiphonStop),

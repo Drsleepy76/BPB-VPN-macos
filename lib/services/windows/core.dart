@@ -91,6 +91,7 @@ class WindowsCore {
     required bool proxyOnly,
     required bool verify,
     String? sshConfig,
+    Map<String, dynamic>? sniSpoof,
     ControlledLaunch? controlled,
   }) {
     final stopsBefore = _stopRequests;
@@ -101,6 +102,7 @@ class WindowsCore {
         proxyOnly: proxyOnly,
         verify: verify,
         sshConfig: sshConfig,
+        sniSpoof: sniSpoof,
         controlled: controlled,
         stopsBefore: stopsBefore,
       ),
@@ -112,6 +114,7 @@ class WindowsCore {
     required bool proxyOnly,
     required bool verify,
     String? sshConfig,
+    Map<String, dynamic>? sniSpoof,
     ControlledLaunch? controlled,
     required int stopsBefore,
   }) async {
@@ -186,6 +189,7 @@ class WindowsCore {
         config: config,
         verify: verify,
         ssh: ssh,
+        sniSpoof: sniSpoof,
         psiphon: controlled?.name == 'psiphon' ? exit : null,
         tor: controlled?.name == 'tor' ? exit : null,
       );

@@ -47,6 +47,9 @@ Future<XrayBuild> buildConnection(
   if (variant == ConnectionVariant.browserDialer) {
     return buildVlessBrowserDialer(ctx, worker, chain);
   }
+  if (variant == ConnectionVariant.sniSpoof) {
+    return buildVlessSniSpoof(ctx, worker, chain);
+  }
   return buildVlessBestPing(
     ctx,
     worker,

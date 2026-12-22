@@ -6,6 +6,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../models/settings.dart';
 import '../services/vpn_channel.dart';
+import '../services/xray/models.dart' show ConnectionVariant;
 import '../state/app_state.dart';
 import 'format.dart';
 import 'country_flag.dart';
@@ -26,8 +27,9 @@ Future<void> askAdmin(BuildContext context, AppState state) async {
     context: context,
     builder: (context) => AlertDialog(
       title: const Text('Administrator rights needed'),
-      content: const Text(
-        'VPN mode needs administrator rights. Restart BPB as administrator?',
+      content: Text(
+        '${state.variant == ConnectionVariant.sniSpoof ? 'SNI Spoof' : 'VPN mode'} '
+        'needs administrator rights. Restart BPB as administrator?',
       ),
       actions: [
         TextButton(

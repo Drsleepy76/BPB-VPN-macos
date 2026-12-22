@@ -1889,11 +1889,12 @@ void main() {
           ConnectionVariant.normal,
           ConnectionVariant.fragment,
           ConnectionVariant.browserDialer,
+          ConnectionVariant.sniSpoof,
         ]);
         expect(
           ConnectionVariant.of(ConnectionMode.worker)
               .map((v) => v.label(ConnectionMode.worker)),
-          ['Normal', 'Fragment', 'Browser Dialer'],
+          ['Normal', 'Fragment', 'Browser Dialer', 'SNI Spoof'],
         );
         expect(
           ConnectionVariant.of(ConnectionMode.warp)
@@ -2261,6 +2262,34 @@ void main() {
     final fTls =
         (f['outbounds'] as List).first['streamSettings']['tlsSettings'] as Map;
     expect(fTls.containsKey('echSockopt'), isFalse);
+  });
+
+  test('SNI Spoof: one fragmented outbound to the forwarder', () async {
+    final build = await builder(everything)
+        .build(ConnectionMode.worker, variant: ConnectionVariant.sniSpoof);
+    final proxy = (build.config['outbounds'] as List).cast<Map>().singleWhere(
+      (o) => (o['tag'] as String).startsWith('proxy'),
+    );
+    expect(proxy['settings']['address'], '127.0.0.1');
+    expect(proxy['settings']['port'], 40443);
+    final mask = proxy['streamSettings']['finalmask']['tcp'] as List;
+    expect(mask.single['settings']['packets'], '1-1');
+    expect(build.sniSpoof!['listen'], '127.0.0.1:40443');
+    expect(build.sniSpoof!['connect'], '104.17.148.22:443');
+    expect(build.sniSpoof!['method'], 'wrong-ack');
+  });
+
+  test('SNI Spoof: configured connect and method are passed through', () async {
+    final build = await builder({
+      'vless': {
+        'sniSpoof': {
+          'connect': '[2606:4700::1]:8443',
+          'method': 'wrong-sequence',
+        },
+      },
+    }).build(ConnectionMode.worker, variant: ConnectionVariant.sniSpoof);
+    expect(build.sniSpoof!['connect'], '[2606:4700::1]:8443');
+    expect(build.sniSpoof!['method'], 'wrong-sequence');
   });
 
   test('Browser Dialer: one outbound to the custom domain, no balancer, no TLS extras', () async {
