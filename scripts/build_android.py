@@ -69,7 +69,7 @@ def build_and_sign(version: str) -> None:
             if not apk.is_file() or apk.stat().st_size == 0:
                 print(f"::error::Expected APK was not created: {apk}")
                 sys.exit(1)
-            shutil.copy2(apk, dist / f"bpb-{version}-{abi}.apk")
+            shutil.copy2(apk, dist / f"bpb-{version}-android-{abi}.apk")
 
         subprocess.run(
             ["flutter", "build", "apk", "--release", "--no-pub"],
@@ -80,7 +80,7 @@ def build_and_sign(version: str) -> None:
         if not universal.is_file() or universal.stat().st_size == 0:
             print(f"::error::Expected universal APK was not created: {universal}")
             sys.exit(1)
-        shutil.copy2(universal, dist / f"bpb-{version}-universal.apk")
+        shutil.copy2(universal, dist / f"bpb-{version}-android-universal.apk")
     finally:
         key_props.unlink(missing_ok=True)
         keystore_file.unlink(missing_ok=True)

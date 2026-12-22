@@ -34,23 +34,23 @@ Added SNI Spoof for VLESS on Windows x64, with 5 spoof methods and optional frag
   <tbody>
     <tr>
       <td rowspan="4">Android</td>
-      <td><a href="https://github.com/bia-pain-bache/BPB-VPN/releases/download/v1.4.1/bpb-1.4.1-universal.apk"><img alt="APK Universal" src="https://img.shields.io/badge/APK-Universal-green?logo=android"></a></td>
+      <td><a href="https://github.com/bia-pain-bache/BPB-VPN/releases/download/v1.4.1/bpb-1.4.1-android-universal.apk"><img alt="APK Universal" src="https://img.shields.io/badge/APK-Universal-green?logo=android"></a></td>
     </tr>
     <tr>
-      <td><a href="https://github.com/bia-pain-bache/BPB-VPN/releases/download/v1.4.1/bpb-1.4.1-arm64-v8a.apk"><img alt="APK ARM64" src="https://img.shields.io/badge/APK-arm64--v8a-green?logo=android"></a></td>
+      <td><a href="https://github.com/bia-pain-bache/BPB-VPN/releases/download/v1.4.1/bpb-1.4.1-android-arm64-v8a.apk"><img alt="APK ARM64" src="https://img.shields.io/badge/APK-arm64--v8a-green?logo=android"></a></td>
     </tr>
     <tr>
-      <td><a href="https://github.com/bia-pain-bache/BPB-VPN/releases/download/v1.4.1/bpb-1.4.1-armeabi-v7a.apk"><img alt="APK ARMv7" src="https://img.shields.io/badge/APK-armeabi--v7a-green?logo=android"></a></td>
+      <td><a href="https://github.com/bia-pain-bache/BPB-VPN/releases/download/v1.4.1/bpb-1.4.1-android-armeabi-v7a.apk"><img alt="APK ARMv7" src="https://img.shields.io/badge/APK-armeabi--v7a-green?logo=android"></a></td>
     </tr>
     <tr>
-      <td><a href="https://github.com/bia-pain-bache/BPB-VPN/releases/download/v1.4.1/bpb-1.4.1-x86_64.apk"><img alt="APK x86_64" src="https://img.shields.io/badge/APK-x86__64-green?logo=android"></a></td>
+      <td><a href="https://github.com/bia-pain-bache/BPB-VPN/releases/download/v1.4.1/bpb-1.4.1-android-x86_64.apk"><img alt="APK x86_64" src="https://img.shields.io/badge/APK-x86__64-green?logo=android"></a></td>
     </tr>
     <tr>
-      <td rowspan="4">Windows</td>
+      <td rowspan="2">Windows</td>
       <td><a href="https://github.com/bia-pain-bache/BPB-VPN/releases/download/v1.4.1/bpb-1.4.1-windows-x64.zip"><img alt="x64" src="https://img.shields.io/badge/Portable%20ZIP-x64-blue?logo=windows"></a></td>
     </tr>
     <tr>
-      <td><a href="https://github.com/bia-pain-bache/BPB-VPN/releases/download/v1.4.1/bpb-1.4.1-windows-arm64.zip"><img alt="x64" src="https://img.shields.io/badge/Portable%20ZIP-arm64-blue?logo=windows"></a></td>
+      <td><a href="https://github.com/bia-pain-bache/BPB-VPN/releases/download/v1.4.1/bpb-1.4.1-windows-arm64.zip"><img alt="arm64" src="https://img.shields.io/badge/Portable%20ZIP-arm64-blue?logo=windows"></a></td>
     </tr>
   </tbody>
 </table>
