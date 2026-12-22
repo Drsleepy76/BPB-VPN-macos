@@ -155,8 +155,8 @@ func (p *parser) line(line string) {
 	defer p.mu.Unlock()
 	p.session.Push(session.Event{Type: session.EventLog, Line: line})
 	if strings.Contains(line, "[err]") {
-		if i := strings.Index(line, "] "); i >= 0 {
-			p.lastError = line[i+2:]
+		if _, after, ok := strings.Cut(line, "] "); ok {
+			p.lastError = after
 		} else {
 			p.lastError = line
 		}
@@ -299,8 +299,7 @@ func (p *parser) controlSession(conn net.Conn, cookie string) error {
 	}
 	if err := expectOK(); err != nil {
 		// A refusal will not change; a connection that failed may.
-		var refused refusal
-		if errors.As(err, &refused) {
+		if _, ok := errors.AsType[refusal](err); ok {
 			p.fail("Tor control port login failed")
 		}
 		return err

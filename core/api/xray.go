@@ -119,7 +119,7 @@ var ignoredOutbounds = map[string]bool{"block": true, "dns-out": true, "exit": t
 // decrypting inbounds whose tls-repack-* outbounds carry them.
 func sampleTraffic(raw string) traffic {
 	var sample traffic
-	for _, entry := range strings.Split(raw, ";") {
+	for entry := range strings.SplitSeq(raw, ";") {
 		parts := strings.Split(entry, ",")
 		if len(parts) != 3 || ignoredOutbounds[parts[0]] ||
 			strings.HasPrefix(parts[0], "chain-") || strings.HasPrefix(parts[0], "redirect-out-") {

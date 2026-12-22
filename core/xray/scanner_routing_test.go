@@ -70,8 +70,7 @@ func TestScannerWireGuardDialsCandidateEndpoints(t *testing.T) {
 	for _, s := range []interface {
 		Ping(context.Context) (time.Duration, error)
 	}{firstSession, secondSession} {
-		pending.Add(1)
-		go func() { defer pending.Done(); s.Ping(ctx) }()
+		pending.Go(func() { ; s.Ping(ctx) })
 	}
 	received := make(chan error, 2)
 	for _, listener := range []net.PacketConn{first, second} {

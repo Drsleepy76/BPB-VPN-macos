@@ -242,9 +242,7 @@ func (s *Scanner) run(ctx context.Context, options Options, events chan Event) {
 		var attempts sync.WaitGroup
 		launchAttempt(ctx, candidate, 0, &attempts)
 		nextIP = firstLaunch.Add(probeInterval)
-		candidatesInFlight.Add(1)
-		go func() {
-			defer candidatesInFlight.Done()
+		candidatesInFlight.Go(func() {
 			launched, _ := launchRounds(ctx, candidate, 1, options.AttemptCount, firstLaunch.Add(attemptInterval), attemptInterval, s.waitForWork, &attempts)
 			attempts.Wait()
 			// Keep progress and result updates frozen while paused, including a
@@ -261,7 +259,7 @@ func (s *Scanner) run(ctx context.Context, options Options, events chan Event) {
 			} else if err != nil {
 				log.Printf("scanner candidate %s: %v", candidate.ip, err)
 			}
-		}()
+		})
 	}
 	candidatesInFlight.Wait()
 	results := s.snapshotResults()
@@ -297,12 +295,10 @@ func waitUntil(ctx context.Context, at time.Time) bool {
 }
 
 func launchAttempt(ctx context.Context, candidate *candidateAttempts, attempt int, pending *sync.WaitGroup) {
-	pending.Add(1)
-	go func() {
-		defer pending.Done()
+	pending.Go(func() {
 		delay, err := candidate.session.Ping(ctx)
 		candidate.results[attempt] = pingResult{delay, err}
-	}()
+	})
 }
 
 func launchRounds(ctx context.Context, candidate *candidateAttempts, start, count int, first time.Time, interval time.Duration, waitForWork func(context.Context) bool, pending *sync.WaitGroup) (int, time.Time) {

@@ -430,9 +430,7 @@ func TestInvokeEchoesIDAndIsConcurrent(t *testing.T) {
 	core := New()
 	var wg sync.WaitGroup
 	for id := 1; id <= 64; id++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			var result reply
 			encoded := core.Invoke(fmt.Sprintf(`{"id":%d,"method":"xray.state"}`, id))
 			if err := json.Unmarshal([]byte(encoded), &result); err != nil {
@@ -442,7 +440,7 @@ func TestInvokeEchoesIDAndIsConcurrent(t *testing.T) {
 			if !result.Success || result.ID == nil || *result.ID != id || string(result.Data) != `{"running":false}` {
 				t.Errorf("request %d got %s", id, encoded)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }

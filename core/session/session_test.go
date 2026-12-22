@@ -145,10 +145,10 @@ func TestStopOfARunningSessionTwice(t *testing.T) {
 	s := startFake(t, slot, "stdin", false, "")
 	collect(t, slot, s.ID, logLine("up"))
 	errs := make(chan error, 2)
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		go func() { errs <- slot.Stop() }()
 	}
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		if err := <-errs; err != nil {
 			t.Errorf("stop: %v", err)
 		}

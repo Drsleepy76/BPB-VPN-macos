@@ -88,8 +88,7 @@ func Start(c Config) (*Server, error) {
 	go func() {
 		if err := s.connectFirstContext(ctx); err != nil {
 			log.Printf("SSH initial connection to %s: %v", s.cfg.Server, err)
-			var auth errAuth
-			if errors.As(err, &auth) {
+			if _, ok := errors.AsType[errAuth](err); ok {
 				s.fatal(err)
 			}
 		}

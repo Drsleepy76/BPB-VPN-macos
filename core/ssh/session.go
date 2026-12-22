@@ -226,8 +226,7 @@ func (s *session) connectFirstContext(ctx context.Context) error {
 			s.use(c)
 			return nil
 		}
-		var auth errAuth
-		if errors.As(err, &auth) {
+		if _, ok := errors.AsType[errAuth](err); ok {
 			return err
 		}
 		if ctx.Err() != nil {
@@ -349,8 +348,7 @@ func (s *session) drop(c *ssh.Client) {
 		if s.ctx.Err() != nil {
 			return
 		}
-		var auth errAuth
-		if errors.As(err, &auth) {
+		if _, ok := errors.AsType[errAuth](err); ok {
 			log.Printf("SSH reconnect stopped: %v", err)
 			s.fatal(err)
 			return

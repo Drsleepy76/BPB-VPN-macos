@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"sync"
@@ -108,8 +109,7 @@ func (d *echDialer) dialTLS(ctx context.Context, _, hostport string) (net.Conn, 
 	}
 
 	conn, err := d.handshake(ctx, addr, sni, list)
-	var rej *tls.ECHRejectionError
-	if errors.As(err, &rej) {
+	if rej, ok := errors.AsType[*tls.ECHRejectionError](err); ok {
 		if len(rej.RetryConfigList) == 0 {
 			return nil, errors.New(sni + ": ECH rejected, no retry_configs")
 		}
@@ -212,9 +212,7 @@ func newHandler() http.Handler {
 			return
 		}
 		defer resp.Body.Close()
-		for k, v := range resp.Header {
-			w.Header()[k] = v
-		}
+		maps.Copy(w.Header(), resp.Header)
 		w.WriteHeader(resp.StatusCode)
 		io.Copy(w, resp.Body)
 	})

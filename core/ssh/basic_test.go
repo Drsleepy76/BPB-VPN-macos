@@ -157,8 +157,7 @@ func TestHostKeyPinning(t *testing.T) {
 	// Pinned to another key: refused, and not retried.
 	s, _ = newSession(config{Server: server, User: "u", Password: "secret", HostKey: "SHA256:something-else"})
 	_, err = s.connect()
-	var auth errAuth
-	if !errors.As(err, &auth) {
+	if _, ok := errors.AsType[errAuth](err); !ok {
 		t.Fatalf("got %v, want a host key error", err)
 	}
 }
@@ -167,8 +166,7 @@ func TestWrongPassword(t *testing.T) {
 	server, key := testServer(t, "secret")
 	s, _ := newSession(config{Server: server, User: "u", Password: "nope", HostKey: ssh.FingerprintSHA256(key)})
 	_, err := s.connect()
-	var auth errAuth
-	if !errors.As(err, &auth) {
+	if _, ok := errors.AsType[errAuth](err); !ok {
 		t.Fatalf("got %v, want an auth error (not retried)", err)
 	}
 }

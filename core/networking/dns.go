@@ -242,7 +242,7 @@ func buildDNSQuery(host string) ([]byte, error) {
 		return nil, fmt.Errorf("invalid host %q", host)
 	}
 	b := []byte{0, 0, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0} // ID 0, RD, QDCOUNT 1
-	for _, l := range strings.Split(host, ".") {
+	for l := range strings.SplitSeq(host, ".") {
 		if l == "" || len(l) > 63 {
 			return nil, fmt.Errorf("invalid host %q", host)
 		}
@@ -279,14 +279,14 @@ func parseDNSA(b []byte) ([]netip.Addr, error) {
 		}
 		return false
 	}
-	for i := 0; i < qd; i++ {
+	for range qd {
 		if !skipName() {
 			return nil, errBad
 		}
 		off += 4 // QTYPE, QCLASS
 	}
 	var out []netip.Addr
-	for i := 0; i < an; i++ {
+	for range an {
 		if !skipName() || off+10 > len(b) {
 			return nil, errBad
 		}

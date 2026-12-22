@@ -55,12 +55,10 @@ func TestScannerConcurrentPingsReuseHandler(t *testing.T) {
 	var pending sync.WaitGroup
 	errs := make(chan error, 3)
 	for range 3 {
-		pending.Add(1)
-		go func() {
-			defer pending.Done()
+		pending.Go(func() {
 			_, err := session.Ping(ctx)
 			errs <- err
-		}()
+		})
 	}
 	for range 3 {
 		select {

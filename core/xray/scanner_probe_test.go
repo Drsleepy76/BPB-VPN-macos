@@ -39,14 +39,12 @@ func TestScannerProbePingAndCleanup(t *testing.T) {
 	const workers = 4
 	var wg sync.WaitGroup
 	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			delay, err := testScannerPing(probe, context.Background(), "127.0.0.1")
 			if err != nil || delay < 0 {
 				t.Errorf("ping returned %v, %v", delay, err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if got := requests.Load(); got != workers*2 {

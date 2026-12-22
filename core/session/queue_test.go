@@ -8,7 +8,7 @@ import (
 func TestQueueDropsLogLinesBeforeStateChanges(t *testing.T) {
 	q := NewQueue()
 	q.Push(Event{Type: EventDetail, Detail: "first"})
-	for i := 0; i < maxQueued+10; i++ {
+	for range maxQueued + 10 {
 		q.Push(Event{Type: EventLog, Line: "line"})
 	}
 	events, _ := q.Poll(0, 2*maxQueued, nil)
@@ -22,7 +22,7 @@ func TestQueueDropsLogLinesBeforeStateChanges(t *testing.T) {
 
 func TestQueueDropsTheOldestEventWhenThereAreOnlyStateChanges(t *testing.T) {
 	q := NewQueue()
-	for i := 0; i < maxQueued+1; i++ {
+	for range maxQueued + 1 {
 		q.Push(Event{Type: EventStatus, Message: "m"})
 	}
 	events, _ := q.Poll(0, 2*maxQueued, nil)
@@ -67,7 +67,7 @@ func TestQueueEndsOnceClosedAndRead(t *testing.T) {
 
 func TestQueueLimitLeavesTheRest(t *testing.T) {
 	q := NewQueue()
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		q.Push(Event{Type: EventLog, Line: string(rune('a' + i))})
 	}
 	events, ended := q.Poll(0, 2, nil)

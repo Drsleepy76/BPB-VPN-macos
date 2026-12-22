@@ -185,10 +185,8 @@ func TestConcurrentBatchesStayTogether(t *testing.T) {
 	store := newStore(t)
 	const writers, perBatch = 8, 50
 	var wg sync.WaitGroup
-	for w := 0; w < writers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for w := range writers {
+		wg.Go(func() {
 			lines := make([]string, perBatch)
 			for i := range lines {
 				lines[i] = fmt.Sprintf("w%d-%d", w, i)
@@ -196,7 +194,7 @@ func TestConcurrentBatchesStayTogether(t *testing.T) {
 			if err := store.Append("psiphon", lines); err != nil {
 				t.Error(err)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 
@@ -212,7 +210,7 @@ func TestConcurrentBatchesStayTogether(t *testing.T) {
 	for start := 0; start < len(lines); start += perBatch {
 		writer, _, _ := strings.Cut(lines[start], "-")
 		seen[writer] = true
-		for i := 0; i < perBatch; i++ {
+		for i := range perBatch {
 			if want := fmt.Sprintf("%s-%d", writer, i); lines[start+i] != want {
 				t.Fatalf("line %d = %q, want %q", start+i, lines[start+i], want)
 			}
