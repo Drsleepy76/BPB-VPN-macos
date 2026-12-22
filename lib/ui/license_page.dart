@@ -6,9 +6,7 @@ import 'package:flutter/services.dart' show rootBundle;
 /// license page, from the file scripts/gen_licenses.py writes.
 void registerBundledLicenses() {
   LicenseRegistry.addLicense(() async* {
-    final text = await rootBundle.loadString(
-      'assets/licenses/third_party.txt',
-    );
+    final text = await rootBundle.loadString('assets/licenses/third_party.txt');
     for (final entry in text.split(RegExp('^@@@ ', multiLine: true)).skip(1)) {
       final end = entry.indexOf('\n');
       yield LicenseEntryWithLineBreaks([

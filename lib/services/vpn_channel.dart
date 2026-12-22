@@ -497,4 +497,13 @@ class VpnChannel {
         )
         .toList();
   }
+
+  /// Android: whether the app is exempt from battery optimization.
+  static Future<bool> isIgnoringBatteryOptimizations() async =>
+      await _methods.invokeMethod<bool>('isIgnoringBatteryOptimizations') ??
+      false;
+
+  /// Android: asks for the exemption, or opens the system list to undo it.
+  static Future<void> batteryOptimizationSettings() =>
+      _methods.invokeMethod<void>('batteryOptimizationSettings');
 }

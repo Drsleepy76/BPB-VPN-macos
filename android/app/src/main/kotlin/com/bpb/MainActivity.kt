@@ -14,8 +14,10 @@ import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import io.flutter.embedding.android.FlutterActivity
@@ -170,6 +172,24 @@ class MainActivity : FlutterActivity() {
             }
             "prepare" -> prepare(result, vpn = call.argument<Boolean>("vpn") ?: true)
             "supportsAppendHttpProxy" -> result.success(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+            "isIgnoringBatteryOptimizations" -> result.success(
+                getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
+            )
+            // Asks for the exemption, or opens the system list when it's already granted (to undo it).
+            "batteryOptimizationSettings" -> {
+                val exempt = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+                val intent = if (exempt) {
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                } else {
+                    Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+                }
+                try {
+                    startActivity(intent)
+                    result.success(null)
+                } catch (e: ActivityNotFoundException) {
+                    result.error("BATTERY", "This device has no battery optimization settings", null)
+                }
+            }
             "start" -> {
                 val config = call.argument<String>("config")
                 if (config.isNullOrEmpty()) {

@@ -170,6 +170,7 @@ class SettingsPage extends StatelessWidget {
                 icon: Symbols.lan_rounded,
                 subtitle: 'Share a Socks, HTTP proxy on LAN',
               ),
+              if (Platform.isAndroid) const _BatteryOptimizationTile(),
               if (d.lanSharing) ...[
                 const TextPref(
                   'device.lanSharing.username',
@@ -732,6 +733,74 @@ class SettingsPage extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Android: opens the battery optimization exemption prompt, or the system list to undo it.
+class _BatteryOptimizationTile extends StatefulWidget {
+  const _BatteryOptimizationTile();
+
+  @override
+  State<_BatteryOptimizationTile> createState() =>
+      _BatteryOptimizationTileState();
+}
+
+class _BatteryOptimizationTileState extends State<_BatteryOptimizationTile>
+    with WidgetsBindingObserver {
+  bool _exempt = false;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      final exempt = await VpnChannel.isIgnoringBatteryOptimizations();
+      if (mounted) {
+        setState(() {
+          _exempt = exempt;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final messenger = ScaffoldMessenger.of(context);
+    return SwitchListTile(
+      secondary: const Icon(Symbols.battery_android_frame_3_rounded),
+      title: const Text('Disable battery optimization'),
+      subtitle: const Text('Keep the VPN running in the background'),
+      value: _exempt,
+      onChanged: _loading
+          ? null
+          : (_) async {
+              try {
+                await VpnChannel.batteryOptimizationSettings();
+              } catch (e) {
+                if (!mounted) return;
+                messenger.showSnackBar(SnackBar(content: Text('$e')));
+              }
+            },
     );
   }
 }

@@ -259,8 +259,7 @@ class AppState extends ChangeNotifier {
   bool get proxyMode => device.appMode != AppMode.vpn;
 
   /// SNI Spoof's packet injection (WinDivert) crashes Windows while the VPN tunnel is up.
-  bool get spoofBlocked =>
-      !proxyMode && variant == ConnectionVariant.sniSpoof;
+  bool get spoofBlocked => !proxyMode && variant == ConnectionVariant.sniSpoof;
 
   static const _spoofBlockedMessage =
       'SNI Spoof does not work in VPN mode yet. Use Proxy or System Proxy mode.';

@@ -21,6 +21,7 @@ Added SNI Spoof for VLESS on Windows x64, with 5 spoof methods and optional frag
 - Fixed DNS tester bug.
 - Improved Anti sanction rules performance.
 - Separated WARP and MASQUE scanner CIDRs.
+- Added optional battery optimization to Android app.
 - Added 3rd-party licenses for WinTun, WinDivert, sing-box etc.
 - Updated Psiphon tunnel core to v2.0.44.
 - Updated Tor expert bundle to v4.9.18.
