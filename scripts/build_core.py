@@ -4,11 +4,13 @@
     python3 scripts/build_core.py android
     python3 scripts/build_core.py windows-x64
     python3 scripts/build_core.py windows-arm64
+    python3 scripts/build_core.py darwin-arm64
 
 Output goes to dist/core/ (or the directory given with --out):
 
     android        core.aar
     windows-<arch> windows-<arch>/bpb-core.exe, wintun.dll, wintun-LICENSE.txt
+    darwin-arm64 darwin-arm64/bpb-core (native macOS ARM64 executable)
 
 For a local Android build use --out android/app/libs.
 
@@ -32,7 +34,7 @@ from buildutil import ROOT, android_env, exe, run
 CORE = ROOT / "core"
 DEFAULT_OUT = ROOT / "dist" / "core"
 GO_ARCH = {"x64": "amd64", "arm64": "arm64"}
-TARGETS = ["android"] + [f"windows-{arch}" for arch in GO_ARCH]
+TARGETS = ["android", "darwin-arm64"] + [f"windows-{arch}" for arch in GO_ARCH]
 
 WINTUN_VERSION = "0.14.1"
 WINTUN_URL = f"https://www.wintun.net/builds/wintun-{WINTUN_VERSION}.zip"
@@ -111,6 +113,16 @@ def build_windows(arch, out_dir):
     return [core] + fetch_wintun(arch, package)
 
 
+def build_darwin_arm64(out_dir):
+    """Builds the native Apple Silicon core; no Wintun DLL is used on macOS."""
+    package = out_dir / "darwin-arm64"
+    package.mkdir(parents=True, exist_ok=True)
+    core = package / "bpb-core"
+    env = dict(os.environ, CGO_ENABLED="0", GOOS="darwin", GOARCH="arm64")
+    run(["go", "build", "-trimpath", "-ldflags", "-s -w -buildid=", "-o", str(core), "./cmd/bpb-core"], CORE, env)
+    return [core]
+
+
 def main():
     parser = argparse.ArgumentParser(description="Builds the BPB core.")
     parser.add_argument("target", choices=TARGETS)
@@ -121,6 +133,10 @@ def main():
 
     if args.target == "android":
         produced = build_android(out_dir)
+    elif args.target == "darwin-arm64":
+        if sys.platform != "darwin":
+            sys.exit("darwin-arm64 must be built on macOS; use a macOS runner.")
+        produced = build_darwin_arm64(out_dir)
     else:
         produced = build_windows(args.target.removeprefix("windows-"), out_dir)
     run(["go", "version"], CORE)
