@@ -1,0 +1,24 @@
+name: macOS System Proxy helper tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [macos-port]
+    paths:
+      - scripts/macos_system_proxy.py
+      - scripts/tests/test_macos_system_proxy.py
+      - .github/workflows/macos-system-proxy.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test proxy backup, apply and restore logic
+        run: python -m unittest discover -s scripts/tests -p 'test_macos_system_proxy.py' -v
