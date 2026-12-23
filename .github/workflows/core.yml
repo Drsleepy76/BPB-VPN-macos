@@ -1,6 +1,6 @@
 # Tests the BPB core (core/) and builds it with scripts/build_core.py, one matrix row per target:
-# core.aar for Android, and for Windows (x64, arm64) bpb-core.exe with the Wintun it loads. The
-# results are the artifacts core-android and core-windows-<arch>. Runs on changes to the core,
+# core.aar for Android, bpb-core.exe with Wintun for Windows, and a native Apple Silicon core.
+# Runs on changes to the core,
 # manually, and from the Release workflow, which takes its core from here.
 name: Core
 
@@ -47,13 +47,20 @@ jobs:
           - target: android
             artifact: core-android
             path: dist/core/core.aar
+            runner: ubuntu-latest
           - target: windows-x64
             artifact: core-windows-x64
             path: dist/core/windows-x64
+            runner: ubuntu-latest
           - target: windows-arm64
             artifact: core-windows-arm64
             path: dist/core/windows-arm64
-    runs-on: ubuntu-latest
+            runner: ubuntu-latest
+          - target: darwin-arm64
+            artifact: core-darwin-arm64
+            path: dist/core/darwin-arm64
+            runner: macos-14
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
 
