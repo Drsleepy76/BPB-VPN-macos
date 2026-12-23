@@ -3,7 +3,10 @@
 The BPB core has been refactored several times to provide a fully consistent experience across all platforms, and this release is the result. Only `x64` and `arm64` architectures are supported.  
 Note that the Windows app waits for the TUN interface to come up before connecting, to prevent leaks. This takes a few seconds and is not a performance issue.  
 The Windows app has three modes: `VPN mode`, `Proxy mode`, and `Set system proxy`. VPN mode requires administrator privileges: either run the app as administrator, or let it restart itself in admin mode when needed.  
-Added SNI Spoof for VLESS on Windows x64, with 5 spoof methods and optional fragmentation. It requires administrator rights and currently works only in `Proxy` and `Set system proxy` modes.
+Added SNI Spoof for VLESS on Windows x64, with 5 spoof methods and optional fragmentation. It requires administrator rights and currently works only in `Proxy` and `Set system proxy` modes. First two methods are recommended for Iran.
+
+> [!IMPORTANT]
+> You should close any Xray or v2ray clients (also from system tray) before connecting, to avoid port conflicts.
 
 ## 💡 Bug fixes and improvements
 
@@ -25,6 +28,7 @@ Added SNI Spoof for VLESS on Windows x64, with 5 spoof methods and optional frag
 - Added 3rd-party licenses for WinTun, WinDivert, sing-box etc.
 - Updated Psiphon tunnel core to v2.0.44.
 - Updated Tor expert bundle to v4.9.18.
+- Updated Xray core to v26.12.22.
 
 **Full Changelog**: https://github.com/bia-pain-bache/BPB-VPN/compare/v1.3.2...v1.4.1
 

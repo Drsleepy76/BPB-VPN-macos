@@ -93,7 +93,7 @@ Future<XrayBuild> buildVlessBrowserDialer(
 }
 
 /// The port of the core's SNI spoofing forwarder (see core/snispoof).
-const _sniSpoofPort = 40443;
+const _sniSpoofPort = 10443;
 
 /// One outbound to the forwarder, which connects to the configured `connect` endpoint and
 /// sends a fake ClientHello ahead of Xray's.

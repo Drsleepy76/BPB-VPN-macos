@@ -2279,10 +2279,10 @@ void main() {
       (o) => (o['tag'] as String).startsWith('proxy'),
     );
     expect(proxy['settings']['address'], '127.0.0.1');
-    expect(proxy['settings']['port'], 40443);
+    expect(proxy['settings']['port'], 10443);
     final mask = proxy['streamSettings']['finalmask']['tcp'] as List;
     expect(mask.single['settings']['packets'], '1-1');
-    expect(build.sniSpoof!['listen'], '127.0.0.1:40443');
+    expect(build.sniSpoof!['listen'], '127.0.0.1:10443');
     expect(build.sniSpoof!['connect'], '104.17.148.22:443');
     expect(build.sniSpoof!['method'], 'wrong-ack');
   });

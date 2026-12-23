@@ -9,10 +9,11 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sagernet/sing-box/common/tlsspoof"
-	xerrors "github.com/xtls/xray-core/common/errors"
+	xlog "github.com/xtls/xray-core/common/log"
 	xnet "github.com/xtls/xray-core/common/net"
 	"github.com/xtls/xray-core/transport/internet"
 )
@@ -37,6 +38,7 @@ type Server struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	wg       sync.WaitGroup
+	lastID   atomic.Uint64 // numbers connections in the log
 }
 
 // Start listens and forwards until Stop. It needs the privileges of raw packet injection.
@@ -80,7 +82,7 @@ func (s *Server) serve() {
 			if s.ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
 				return
 			}
-			xerrors.LogWarning(s.ctx, "snispoof: accept: ", err)
+			logf(xlog.Severity_Warning, "accept failed: %v", err)
 			time.Sleep(100 * time.Millisecond)
 			continue
 		}
@@ -89,48 +91,88 @@ func (s *Server) serve() {
 	}
 }
 
+// copied is how one direction of a connection ended.
+type copied struct {
+	up    bool
+	bytes int64
+	err   error
+}
+
 func (s *Server) handle(client net.Conn) {
 	defer s.wg.Done()
 	defer client.Close()
+	id, started := s.lastID.Add(1), time.Now()
 
 	ctx, cancel := context.WithTimeout(s.ctx, dialTimeout)
 	defer cancel()
 	// Xray's system dialer, so the TUN's outbound interface binding applies to this dial too.
 	server, err := internet.DialSystem(ctx, s.target, nil)
 	if err != nil {
-		xerrors.LogWarning(ctx, "snispoof: dial: ", err)
+		if s.ctx.Err() == nil {
+			logf(xlog.Severity_Warning, "#%d dial %s failed: %v", id, s.target.NetAddr(), err)
+		}
 		return
 	}
 	defer server.Close()
-	xerrors.LogWarning(ctx, "snispoof: connected ", server.LocalAddr(), " -> ", server.RemoteAddr())
 	// Must wrap before anything is written to server.
 	spoofed, err := s.wrap(server)
 	if err != nil {
-		xerrors.LogWarning(ctx, "snispoof: wrap: ", err)
+		logf(xlog.Severity_Warning, "#%d spoofer failed: %v", id, err)
 		return
 	}
+	logf(xlog.Severity_Debug, "#%d connected %s -> %s", id, server.LocalAddr(), server.RemoteAddr())
 
-	done := make(chan struct{}, 2)
-	relay := func(dir string, dst io.Writer, src io.Reader) {
+	done := make(chan copied, 2)
+	relay := func(up bool, dst io.Writer, src io.Reader) {
 		n, err := io.Copy(dst, src)
-		xerrors.LogWarning(s.ctx, "snispoof: ", dir, " ", n, " bytes, err: ", err)
-		done <- struct{}{}
+		done <- copied{up, n, err}
 	}
-	go relay("up", spoofed, client)
-	go relay("down", client, server)
+	go relay(true, spoofed, client)
+	go relay(false, client, server)
 
-	finished := 0
+	// Only the direction that ends first says why: closing both sockets fails the other one.
+	var first, second copied
+	stopped := false
 	select {
-	case <-done:
-		finished = 1
+	case first = <-done:
 	case <-s.ctx.Done():
+		stopped = true
 	}
 	client.Close()
 	server.Close()
-	for ; finished < 2; finished++ {
-		<-done
+	if stopped {
+		first = <-done
 	}
+	second = <-done
 	spoofed.Close() // releases the spoofer if nothing was sent
+
+	sent, received := first.bytes, second.bytes
+	if !first.up {
+		sent, received = received, sent
+	}
+	severity, reason := xlog.Severity_Info, "closed"
+	switch {
+	case stopped || s.ctx.Err() != nil:
+		reason = "stopped"
+	case sent > 0 && received == 0:
+		severity, reason = xlog.Severity_Warning, "no reply from server"
+		if first.err != nil {
+			reason += ": " + first.err.Error()
+		}
+	case first.err != nil:
+		reason = first.err.Error()
+	}
+	logf(severity, "#%d %s (sent %d, received %d bytes, %s)",
+		id, reason, sent, received, time.Since(started).Round(100*time.Millisecond))
+}
+
+// logf writes to Xray's log. Its errors package isn't used: it mangles caller names of other
+// modules.
+func logf(severity xlog.Severity, format string, args ...any) {
+	xlog.Record(&xlog.GeneralMessage{
+		Severity: severity,
+		Content:  "[SNI SPOOF] " + fmt.Sprintf(format, args...),
+	})
 }
 
 // Stop closes the listener and every connection. A nil Server is fine.
