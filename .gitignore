@@ -4,6 +4,7 @@
 # Project
 !/.gitignore
 !/README.md
+!/PORTING_MACOS.md
 !/RELEASE_NOTES.md
 !/LICENSE
 !/pubspec.yaml
@@ -44,6 +45,15 @@
 !/windows/CMakeLists.txt
 !/windows/flutter/CMakeLists.txt
 !/windows/runner/**
+
+# macOS runner (Flutter generates the plugin registrant, ephemeral files and Pods)
+!/macos/**
+/macos/Flutter/ephemeral/
+/macos/Flutter/GeneratedPluginRegistrant.swift
+/macos/Pods/
+/macos/Podfile.lock
+/macos/Runner.xcworkspace/xcshareddata/WorkspaceSettings.xcsettings
+**/xcuserdata/
 
 # Native helpers
 !/psiphon/**
