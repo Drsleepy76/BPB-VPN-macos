@@ -48,6 +48,24 @@ class TorInstall {
     );
   }
 
+  /// Tor Project's expert bundle next to the app (tor-expert/, see the macOS build).
+  /// Same layout as Windows, without the .exe suffixes; data in Application Support.
+  factory TorInstall.macos(String assets, String dataRoot) {
+    final tor = _join(assets, 'tor-expert');
+    final bin = _join(tor, 'tor');
+    final transports = _join(bin, 'pluggable_transports');
+    return TorInstall(
+      executable: _join(bin, 'tor'),
+      lyrebird: './lyrebird',
+      dataRoot: dataRoot,
+      workingDirectory: transports,
+      readPtConfig: () =>
+          File(_join(transports, 'pt_config.json')).readAsString(),
+      geoip: _join(_join(tor, 'data'), 'geoip'),
+      geoip6: _join(_join(tor, 'data'), 'geoip6'),
+    );
+  }
+
   /// libtor.so / liblyrebird.so of the APK, geoip and pt_config.json from its assets (see
   /// scripts/fetch_tor.py).
   factory TorInstall.android(
@@ -72,6 +90,16 @@ class TorInstall {
       return TorInstall.windows(
         File(Platform.resolvedExecutable).parent.path,
         _join(root, 'BPB VPN'),
+      );
+    }
+    if (Platform.isMacOS) {
+      final home = Platform.environment['HOME'];
+      if (home == null || home.isEmpty) {
+        throw StateError('HOME is required for Tor data.');
+      }
+      return TorInstall.macos(
+        File(Platform.resolvedExecutable).parent.path,
+        _join(_join(_join(home, 'Library'), 'Application Support'), 'BPB VPN'),
       );
     }
     if (Platform.isAndroid) {
