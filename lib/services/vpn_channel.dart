@@ -10,20 +10,23 @@ import 'mitm_ca.dart';
 import 'psiphon/psiphon_config.dart';
 import 'tor/tor_install.dart';
 import 'xray/builds/constants.dart' show localProxyPort, torControlPort;
-import 'windows/core.dart';
+import 'desktop/core.dart';
+import 'desktop/system_proxy.dart';
+import 'desktop/utility.dart';
+import 'macos/platform.dart';
 import 'windows/platform.dart';
-import 'windows/system_proxy.dart';
-import 'windows/utility.dart';
 import 'core/controlled_launch.dart';
 
 enum VpnStatus { disconnected, connecting, connected, disconnecting }
 
-/// Windows VPN mode was started without administrator rights; the UI offers to restart elevated.
+/// VPN mode (or SNI Spoof) was started without administrator/root rights; the UI offers
+/// to restart elevated on Windows, and explains the sudo relaunch on macOS.
 class AdminRequired extends StateError {
   AdminRequired()
     : super(
-        'VPN mode needs administrator rights. Restart BPB as administrator, '
-        'or use a proxy mode.',
+        'VPN mode and SNI Spoof need administrator/root rights. Restart BPB '
+        'elevated (Windows: as administrator; macOS: with sudo from a '
+        'terminal), or use a proxy mode.',
       );
 }
 
@@ -52,19 +55,29 @@ class VpnChannel {
   static const _events = EventChannel('bpb/state');
   static bool get _isWindows =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+  static bool get _isMacOS =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+
+  /// Windows and macOS share the desktop core process; only the platform services
+  /// (system proxy, dialogs, …) differ.
+  static bool get _isDesktop => _isWindows || _isMacOS;
 
   static final _systemProxy = SystemProxyController(
-    setSettings: WindowsPlatform.setSystemProxy,
-    restoreSettings: WindowsPlatform.restoreSystemProxy,
+    setSettings: _isMacOS
+        ? MacosPlatform.setSystemProxy
+        : WindowsPlatform.setSystemProxy,
+    restoreSettings: _isMacOS
+        ? MacosPlatform.restoreSystemProxy
+        : WindowsPlatform.restoreSystemProxy,
   );
 
   static Stream<VpnStateEvent> get states =>
-      (_isWindows
-              ? WindowsCore.instance.events
+      (_isDesktop
+              ? DesktopCore.instance.events
               : _events.receiveBroadcastStream())
           .map((e) {
             final map = Map<String, dynamic>.from(e as Map);
-            if (_isWindows && map['state'] == 'disconnected') {
+            if (_isDesktop && map['state'] == 'disconnected') {
               _restoreSystemProxy();
             }
             final at = (map['connectedAt'] as num?)?.toInt() ?? 0;
@@ -80,16 +93,28 @@ class VpnChannel {
     _systemProxy.restore().catchError((_) {});
   }
 
-  /// Puts back the system proxy a previous run left set (Windows).
+  /// Puts back the system proxy a previous run left set (desktop).
   static Future<void> recoverSystemProxy() async {
-    if (_isWindows) await _systemProxy.restore();
+    if (_isDesktop) await _systemProxy.restore();
   }
 
   /// Asks for VPN permission if needed; true when granted.
   /// Asks for notification permission and, when [vpn], the VPN permission.
   static Future<bool> prepare({bool vpn = true}) async {
-    if (_isWindows) {
-      if (vpn && !await WindowsPlatform.isAdministrator()) {
+    if (_isDesktop) {
+      if (vpn && _isMacOS) {
+        // TUN mode is not wired up on macOS yet; fail before anything starts
+        // rather than bringing up a tunnel without routing/DNS (see
+        // PORTING_MACOS.md).
+        throw UnsupportedError(
+          'VPN (TUN) mode is not available on macOS yet. '
+          'Use Proxy or Set system proxy mode.',
+        );
+      }
+      if (vpn &&
+          !await (_isMacOS
+              ? MacosPlatform.isAdministrator()
+              : WindowsPlatform.isAdministrator())) {
         throw AdminRequired();
       }
       return true;
@@ -125,13 +150,20 @@ class VpnChannel {
       torCustomBridges: torCustomBridges,
       psiphonExtra: psiphonConfig,
     );
-    if (_isWindows) {
-      if (perAppMode != 'off' || browserDialer) {
+    if (_isDesktop) {
+      if (!proxyOnly && _isMacOS) {
         throw UnsupportedError(
-          'This connection option is not yet available on Windows.',
+          'VPN (TUN) mode is not available on macOS yet. '
+          'Use Proxy or Set system proxy mode.',
         );
       }
-      await WindowsCore.instance.start(
+      if (perAppMode != 'off' || browserDialer) {
+        throw UnsupportedError(
+          'This connection option is not yet available on '
+          '${_isMacOS ? 'macOS' : 'Windows'}.',
+        );
+      }
+      await DesktopCore.instance.start(
         config,
         proxyOnly: proxyOnly,
         verify: verifyConnection,
@@ -143,7 +175,7 @@ class VpnChannel {
         try {
           await _systemProxy.set(localProxyPort);
         } catch (_) {
-          await WindowsCore.instance.stop();
+          await DesktopCore.instance.stop();
           rethrow;
         }
       } else {
@@ -203,20 +235,27 @@ class VpnChannel {
       );
     }
     if (exit == 'psiphon') {
-      if (_isWindows) {
+      if (_isDesktop) {
         final assets = File(Platform.resolvedExecutable).parent.path;
-        final root = Platform.environment['LOCALAPPDATA'];
-        if (root == null || root.isEmpty) {
-          throw StateError('LOCALAPPDATA is required for Psiphon data.');
-        }
-        final dataDir =
-            '$root${Platform.pathSeparator}BPB VPN${Platform.pathSeparator}psiphon';
+        final dataDir = _isMacOS
+            ? '${MacosPlatform.dataDirectory}${Platform.pathSeparator}psiphon'
+            : () {
+                final root = Platform.environment['LOCALAPPDATA'];
+                if (root == null || root.isEmpty) {
+                  throw StateError(
+                    'LOCALAPPDATA is required for Psiphon data.',
+                  );
+                }
+                return '$root${Platform.pathSeparator}BPB VPN'
+                    '${Platform.pathSeparator}psiphon';
+              }();
         final base = jsonDecode(
           await File('$assets${Platform.pathSeparator}psiphon_config.json')
               .readAsString(),
         );
         return PsiphonLaunch(
-          binary: '$assets${Platform.pathSeparator}bpb-psiphon.exe',
+          binary:
+              '$assets${Platform.pathSeparator}bpb-psiphon${_isWindows ? '.exe' : ''}',
           dataDir: dataDir,
           direct: direct,
           config: buildPsiphonConfig(
@@ -224,7 +263,7 @@ class VpnChannel {
             dataDir: dataDir,
             region: region,
             direct: direct,
-            clientPlatform: 'Windows_BPB',
+            clientPlatform: _isMacOS ? 'macOS_BPB' : 'Windows_BPB',
             extra: psiphonExtra,
           ),
         );
@@ -263,14 +302,14 @@ class VpnChannel {
     Map<String, dynamic> request,
   ) async {
     if (kIsWeb ||
-        (defaultTargetPlatform != TargetPlatform.android && !_isWindows)) {
+        (defaultTargetPlatform != TargetPlatform.android && !_isDesktop)) {
       throw UnsupportedError(
-        'DNS server testing is currently available on Android and Windows only.',
+        'DNS server testing is currently available on Android, Windows and macOS only.',
       );
     }
     final Map<String, dynamic> response;
-    if (_isWindows) {
-      response = await WindowsUtility.instance.checkDns(request);
+    if (_isDesktop) {
+      response = await DesktopUtility.instance.checkDns(request);
     } else {
       final raw = await _methods.invokeMethod<String>(
         'checkDns',
@@ -292,8 +331,8 @@ class VpnChannel {
     int offset = 0,
     String head = '',
   }) async {
-    if (_isWindows) {
-      return WindowsCore.instance.readLog(log, offset: offset, head: head);
+    if (_isDesktop) {
+      return DesktopCore.instance.readLog(log, offset: offset, head: head);
     }
     final map = await _methods.invokeMapMethod<Object?, Object?>('readLog', {
       'log': log,
@@ -304,12 +343,12 @@ class VpnChannel {
   }
 
   /// Bytes in each log ("xray", "tor", "psiphon") since the last connect.
-  static Future<Map<String, int>> logSizes() async => _isWindows
-      ? WindowsCore.instance.logSizes()
+  static Future<Map<String, int>> logSizes() async => _isDesktop
+      ? DesktopCore.instance.logSizes()
       : (await _methods.invokeMapMethod<String, int>('logSizes')) ?? const {};
 
-  static Future<void> clearLog() => _isWindows
-      ? WindowsCore.instance.clearLog()
+  static Future<void> clearLog() => _isDesktop
+      ? DesktopCore.instance.clearLog()
       : _methods.invokeMethod('clearLog');
 
   /// Saves [content] as [name] and opens the share sheet so the user picks an app.
@@ -318,8 +357,11 @@ class VpnChannel {
     required String content,
     String title = 'Share',
   }) async {
-    if (_isWindows) {
-      await WindowsPlatform.saveFile(name: name, content: content);
+    if (_isDesktop) {
+      await (_isMacOS ? MacosPlatform.saveFile : WindowsPlatform.saveFile)(
+        name: name,
+        content: content,
+      );
       return;
     }
     await _methods.invokeMethod('shareFile', {
@@ -334,8 +376,11 @@ class VpnChannel {
   static Future<String?> saveFile({
     required String name,
     required String content,
-  }) => _isWindows
-      ? WindowsPlatform.saveFile(name: name, content: content)
+  }) => _isDesktop
+      ? (_isMacOS ? MacosPlatform.saveFile : WindowsPlatform.saveFile)(
+          name: name,
+          content: content,
+        )
       : _methods.invokeMethod<String>('saveFile', {
           'name': name,
           'content': content,
@@ -343,27 +388,33 @@ class VpnChannel {
 
   /// Opens the system file picker and returns the chosen file's name and text, or null if cancelled.
   static Future<({String name, String content})?> pickFile() async {
-    if (_isWindows) return WindowsPlatform.pickFile();
+    if (_isDesktop) {
+      return _isMacOS ? MacosPlatform.pickFile() : WindowsPlatform.pickFile();
+    }
     final file = await _methods.invokeMapMethod<String, String>('pickFile');
     if (file == null) return null;
     return (name: file['name'] ?? '', content: file['content'] ?? '');
   }
 
   static Future<void> stop() async {
-    if (!_isWindows) return _methods.invokeMethod('stop');
-    await WindowsCore.instance.stop();
+    if (!_isDesktop) return _methods.invokeMethod('stop');
+    await DesktopCore.instance.stop();
     await _systemProxy.restore();
   }
 
   /// Starts the local ECH gateway (networking/), used when Cloudflare can't be reached directly.
-  static Future<void> startEchGateway() => _isWindows
-      ? WindowsUtility.instance.startEchGateway()
+  static Future<void> startEchGateway() => _isDesktop
+      ? DesktopUtility.instance.startEchGateway()
       : _methods.invokeMethod('startEchGateway');
 
   /// Opens [url] in the browser; false if nothing could handle it.
   static Future<bool> openUrl(String url) async {
     try {
-      if (_isWindows) return await WindowsPlatform.openUrl(url);
+      if (_isDesktop) {
+        return await (_isMacOS
+            ? MacosPlatform.openUrl(url)
+            : WindowsPlatform.openUrl(url));
+      }
       return await _methods.invokeMethod<bool>('openUrl', {'url': url}) ??
           false;
     } on PlatformException {
@@ -374,26 +425,34 @@ class VpnChannel {
   }
 
   /// Domain Fronting's CA files (bpb-cert.crt / .key) are in the app's storage.
-  static Future<bool> mitmCaExists() async => _isWindows
-      ? WindowsPlatform.mitmCaExists()
+  static Future<bool> mitmCaExists() async => _isDesktop
+      ? (_isMacOS
+            ? MacosPlatform.mitmCaExists()
+            : WindowsPlatform.mitmCaExists())
       : await _methods.invokeMethod<bool>('mitmCaExists') ?? false;
 
-  static Future<void> saveMitmCa(MitmCa ca) => _isWindows
-      ? WindowsPlatform.saveMitmCa(ca)
+  static Future<void> saveMitmCa(MitmCa ca) => _isDesktop
+      ? (_isMacOS
+            ? MacosPlatform.saveMitmCa(ca)
+            : WindowsPlatform.saveMitmCa(ca))
       : _methods.invokeMethod('saveMitmCa', {'cert': ca.cert, 'key': ca.key});
 
   /// Opens Android's CA install; on Android 11+ after saving bpb-cert.crt to Downloads,
   /// whose path it returns.
-  static Future<String?> installMitmCa() => _isWindows
-      ? WindowsPlatform.installMitmCa()
+  static Future<String?> installMitmCa() => _isDesktop
+      ? (_isMacOS
+            ? MacosPlatform.installMitmCa()
+            : WindowsPlatform.installMitmCa())
       : _methods.invokeMethod<String>('installMitmCa');
 
   /// Replaces Xray's geo files (geoip.dat, geosite.dat) with [files], each checked against its
   /// SHA-256 (hex) first: none is replaced unless all match. Xray uses them from its next start.
   static Future<void> saveGeoAssets(
     Map<String, ({Uint8List data, String sha256})> files,
-  ) => _isWindows
-      ? WindowsPlatform.saveGeoAssets(files)
+  ) => _isDesktop
+      ? (_isMacOS
+            ? MacosPlatform.saveGeoAssets(files)
+            : WindowsPlatform.saveGeoAssets(files))
       : _methods.invokeMethod('saveGeoAssets', {
           'files': {
             for (final e in files.entries)
@@ -404,8 +463,8 @@ class VpnChannel {
   /// The cores' versions, from their own reports: Xray (e.g. 26.10.21) and
   /// the Psiphon (its core's module version) and Tor ("Tor version …") binaries; empty if unknown.
   static Future<({String xray, String psiphon, String tor})> versions() async {
-    if (_isWindows) {
-      final versions = await WindowsUtility.instance.versions();
+    if (_isDesktop) {
+      final versions = await DesktopUtility.instance.versions();
       return (
         xray: versions['xray'] ?? '',
         psiphon: versions['psiphon'] ?? '',
@@ -423,11 +482,16 @@ class VpnChannel {
 
   /// The installed app's version (from pubspec.yaml) and the phone's ABIs, preferred first.
   static Future<({String version, List<String> abis})> appInfo() async {
-    if (_isWindows) {
+    if (_isDesktop) {
       return (
-        version: await WindowsPlatform.appVersion(),
+        version: await (_isMacOS
+            ? MacosPlatform.appVersion()
+            : WindowsPlatform.appVersion()),
         abis: [
-          Abi.current() == Abi.windowsArm64 ? 'windows-arm64' : 'windows-x64',
+          if (_isMacOS)
+            Abi.current() == Abi.macosArm64 ? 'macos-arm64' : 'macos-x64'
+          else
+            Abi.current() == Abi.windowsArm64 ? 'windows-arm64' : 'windows-x64',
         ],
       );
     }
@@ -441,7 +505,7 @@ class VpnChannel {
 
   /// Delay in ms through the running tunnel.
   static Future<int> measureDelay() async {
-    if (_isWindows) return WindowsCore.instance.measureDelay();
+    if (_isDesktop) return DesktopCore.instance.measureDelay();
     final ms = await _methods.invokeMethod<int>('measureDelay');
     return ms ?? -1;
   }
@@ -450,8 +514,8 @@ class VpnChannel {
   static Future<({String ip, String? isp, String? countryCode})?> getMyIp(
     String url,
   ) async {
-    final Map<String, dynamic>? geo = _isWindows
-        ? await WindowsCore.instance.myIp(url)
+    final Map<String, dynamic>? geo = _isDesktop
+        ? await DesktopCore.instance.myIp(url)
         : await _methods.invokeMapMethod<String, String>('getMyIp', {
             'url': url,
           });
@@ -462,15 +526,15 @@ class VpnChannel {
   }
 
   /// The SSH exit's server key (SHA256:…), pinned or learned on its first connection; "" if none.
-  static Future<String> sshHostKey() async => _isWindows
-      ? WindowsCore.instance.sshHostKey()
+  static Future<String> sshHostKey() async => _isDesktop
+      ? DesktopCore.instance.sshHostKey()
       : await _methods.invokeMethod<String>('sshHostKey') ?? '';
 
   /// Proxied traffic: bytes in the last second and since connecting, sampled by the
   /// VPN service (which also shows proxy and direct rates in its notification).
   static Future<({int up, int down, int totalUp, int totalDown})>
   traffic() async {
-    if (_isWindows) return WindowsCore.instance.traffic();
+    if (_isDesktop) return DesktopCore.instance.traffic();
     final m = await _methods.invokeMapMethod<String, int>('trafficStats');
     return (
       up: m?['proxyUp'] ?? 0,
@@ -481,8 +545,10 @@ class VpnChannel {
   }
 
   static Future<List<InstalledApp>> installedApps() async {
-    if (_isWindows) {
-      throw UnsupportedError('Per-app proxy is not available on Windows.');
+    if (_isDesktop) {
+      throw UnsupportedError(
+        'Per-app proxy is not available on ${_isMacOS ? 'macOS' : 'Windows'}.',
+      );
     }
     final list =
         await _methods.invokeListMethod<Map>('installedApps') ?? const [];
