@@ -38,12 +38,15 @@ class HomePage extends StatelessWidget {
           ],
         ),
         actions: [
-          // VPN: device traffic; Proxy: configured apps; system proxy: Windows Internet Settings.
+          // VPN: device traffic; Proxy: configured apps; system proxy: OS proxy settings.
+          // macOS has no TUN mode yet, so only the proxy modes are offered there.
           ChipMenu(
             values: Platform.isWindows
                 ? AppMode.values
+                : Platform.isMacOS
+                ? const [AppMode.proxy, AppMode.systemProxy]
                 : const [AppMode.vpn, AppMode.proxy],
-            selected: state.device.appMode,
+            selected: state.appMode,
             label: (v) => v.label,
             onSelected: state.setAppMode,
             enabled: !state.isBusy,
