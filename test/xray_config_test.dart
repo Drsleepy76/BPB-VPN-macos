@@ -407,6 +407,24 @@ void main() {
     },
   );
 
+  test('macOS builds are proxy-only even with a stored VPN mode', () async {
+    final config = await XrayConfigBuilder(
+      const Profile(),
+      const DeviceSettings(appMode: AppMode.vpn),
+      isMacOS: true,
+      worker: worker,
+      uuid: uuid,
+      resolver: fakeResolve,
+    ).build(ConnectionMode.worker);
+    final inbounds = (config.config['inbounds'] as List).cast<Map>();
+    expect(inbounds.map((i) => i['tag']), ['mixed-in']);
+    final rules = config.config['routing']['rules'] as List;
+    expect(
+      rules.any((r) => '${(r as Map)['inboundTag']}'.contains('tun-in')),
+      isFalse,
+    );
+  });
+
   test('routing strategy defaults to AsIs with matching catch-all rules', () async {
     final configs = [
       await builder({}).build(ConnectionMode.worker),
