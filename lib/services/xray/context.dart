@@ -25,6 +25,10 @@ class XrayContext {
   /// Whether this build targets the Windows system TUN rather than Android's VpnService TUN.
   final bool isWindows;
 
+  /// Whether this build targets macOS, where TUN mode is not wired up yet: builds are
+  /// proxy-only there, whatever the stored app mode says.
+  final bool isMacOS;
+
   /// The exit for the connection being built (see [exitFor]).
   final ExitNode exit;
 
@@ -42,6 +46,7 @@ class XrayContext {
     this.defaultPrivateDnsServers = const [],
     this.mode = ConnectionMode.worker,
     this.isWindows = false,
+    this.isMacOS = false,
     this.exit = ExitNode.worker,
     this.exitType = false,
   });
@@ -52,7 +57,7 @@ class XrayContext {
   MasqueSettings get masque => profile.masque;
   ServerlessSettings get serverless => profile.serverless;
 
-  bool get isVpnMode => device.appMode == AppMode.vpn;
+  bool get isVpnMode => device.appMode == AppMode.vpn && !isMacOS;
 
   bool get isSlDns =>
       mode == ConnectionMode.serverless &&
