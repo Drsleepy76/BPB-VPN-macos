@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -21,15 +22,38 @@ const _pad = 24.0;
 const _rowHeight = 124.0;
 const _button = 116.0;
 
-/// Offers to relaunch the app elevated after VPN mode failed for lack of administrator rights.
+/// Offers to relaunch the app elevated after VPN mode failed for lack of administrator
+/// rights. macOS has no in-app elevation, so there it only explains the sudo relaunch.
 Future<void> askAdmin(BuildContext context, AppState state) async {
+  final what = state.variant == ConnectionVariant.sniSpoof
+      ? 'SNI Spoof'
+      : 'VPN mode';
+  if (Platform.isMacOS) {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Root rights needed'),
+        content: Text(
+          '$what needs root rights on macOS. Quit BPB and relaunch it with '
+          'sudo from a terminal, for example:\n\n'
+          'sudo /Applications/BPB.app/Contents/MacOS/BPB',
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+    return;
+  }
   final yes = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
       title: const Text('Administrator rights needed'),
       content: Text(
-        '${state.variant == ConnectionVariant.sniSpoof ? 'SNI Spoof' : 'VPN mode'} '
-        'needs administrator rights. Restart BPB as administrator?',
+        '$what needs administrator rights. Restart BPB as administrator?',
       ),
       actions: [
         TextButton(
