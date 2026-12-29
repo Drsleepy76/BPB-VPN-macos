@@ -102,6 +102,13 @@ int? _rank(String rawName) {
     return null; // docker, veth, br-, virbr, tun, tailscale, ...
   }
 
+  if (Platform.isMacOS) {
+    // en0 is Wi-Fi on most Macs, en1+ Ethernet/Thunderbolt adapters.
+    if (n == 'en0') return 0;
+    if (RegExp(r'^en\d+$').hasMatch(n)) return 2;
+    return null; // utun, bridge, awdl, llw, ...
+  }
+
   if (Platform.isWindows) {
     // Names are localized friendly names, so use a denylist instead of an allowlist.
     const virtual = [
