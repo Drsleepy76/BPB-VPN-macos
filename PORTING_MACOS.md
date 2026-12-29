@@ -145,3 +145,5 @@ VERSION=1.4.1 python3 scripts/build_macos.py --arch arm64 --skip-flutter-build
 6. Move writable assets (geo data, MITM CA) out of the app bundle into
    Application Support.
 7. Per-app split tunneling via NetworkExtension, if entitlements allow.
+
+CI note: the first macOS workflow run was cancelled while queued (no runner assigned); retriggering.
