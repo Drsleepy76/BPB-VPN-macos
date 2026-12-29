@@ -24,6 +24,7 @@ import '../services/tor_bridges.dart';
 import '../services/updates.dart';
 import '../services/vpn_channel.dart';
 import '../services/warp.dart';
+import '../services/macos/platform.dart';
 import '../services/windows/platform.dart';
 import '../services/windows/tray.dart';
 import '../services/xray/models.dart';
@@ -244,8 +245,8 @@ class AppState extends ChangeNotifier {
       ConnectionMode.warp => device.warpVariant,
       _ => null,
     };
-    // Browser Dialer needs Android's WebView, SNI Spoof raw packets (Windows, elevated).
-    final unsupported = Platform.isWindows
+    // Browser Dialer needs Android's WebView; SNI Spoof needs raw packets (desktop, elevated).
+    final unsupported = (Platform.isWindows || Platform.isMacOS)
         ? ConnectionVariant.browserDialer
         : ConnectionVariant.sniSpoof;
     if (name == unsupported.name) {
@@ -255,17 +256,24 @@ class AppState extends ChangeNotifier {
         ConnectionVariant.normal;
   }
 
-  /// Proxy modes use the local SOCKS/HTTP proxy without a device-wide VPN tunnel.
-  bool get proxyMode => device.appMode != AppMode.vpn;
+  /// The app mode in effect. macOS has no TUN mode yet, so a stored VPN mode (the
+  /// default) runs as Set system proxy there instead of failing to connect.
+  AppMode get appMode => Platform.isMacOS && device.appMode == AppMode.vpn
+      ? AppMode.systemProxy
+      : device.appMode;
 
-  /// SNI Spoof's packet injection (WinDivert) crashes Windows while the VPN tunnel is up.
+  /// Proxy modes use the local SOCKS/HTTP proxy without a device-wide VPN tunnel.
+  bool get proxyMode => appMode != AppMode.vpn;
+
+  /// SNI Spoof's packet injection crashes Windows while the VPN tunnel is up; on macOS
+  /// there is no tunnel yet, so this only bites on Windows.
   bool get spoofBlocked => !proxyMode && variant == ConnectionVariant.sniSpoof;
 
   static const _spoofBlockedMessage =
       'SNI Spoof does not work in VPN mode yet. Use Proxy or System Proxy mode.';
 
-  /// Windows: also sets the system proxy while connected.
-  bool get systemProxyMode => device.appMode == AppMode.systemProxy;
+  /// Desktop: also sets the system proxy while connected.
+  bool get systemProxyMode => appMode == AppMode.systemProxy;
 
   void setMode(ConnectionMode value) =>
       write('device.connection.type', value.name);
@@ -352,6 +360,7 @@ class AppState extends ChangeNotifier {
     profile,
     device,
     isWindows: Platform.isWindows,
+    isMacOS: Platform.isMacOS,
     worker: worker,
     uuid: workerUuid,
     defaultPrivateDnsServers: defaultPrivateDnsServers,
@@ -365,11 +374,11 @@ class AppState extends ChangeNotifier {
   // region init
 
   Future<void> init() async {
-    if (Platform.isWindows) {
+    if (Platform.isWindows || Platform.isMacOS) {
       try {
         await VpnChannel.recoverSystemProxy();
       } catch (error) {
-        debugPrint('Could not restore the previous Windows proxy: $error');
+        debugPrint('Could not restore the previous system proxy: $error');
       }
     }
     _prefs = await SharedPreferences.getInstance();
@@ -727,13 +736,24 @@ class AppState extends ChangeNotifier {
   /// True when the last connect failed only for lack of administrator rights.
   bool needsAdmin = false;
 
-  Future<bool> _lacksAdmin() async =>
-      Platform.isWindows &&
-      (!proxyMode || variant == ConnectionVariant.sniSpoof) &&
-      !await WindowsPlatform.isAdministrator();
+  Future<bool> _lacksAdmin() async {
+    if (Platform.isWindows) {
+      return (!proxyMode || variant == ConnectionVariant.sniSpoof) &&
+          !await WindowsPlatform.isAdministrator();
+    }
+    if (Platform.isMacOS) {
+      // Proxy modes need no rights; SNI Spoof's raw packets need root. There is no
+      // in-app elevation on macOS, so this only drives the explanatory message.
+      return variant == ConnectionVariant.sniSpoof &&
+          !await MacosPlatform.isAdministrator();
+    }
+    return false;
+  }
 
-  /// Relaunches the app elevated and quits this copy. False when the user declined the UAC prompt.
+  /// Relaunches the app elevated and quits this copy. False when the user declined the UAC
+  /// prompt, and always false on macOS (no in-app elevation; relaunch with sudo instead).
   Future<bool> restartAsAdmin() async {
+    if (!Platform.isWindows) return false;
     if (!await WindowsPlatform.startElevated()) return false;
     try {
       await disconnect();
@@ -824,8 +844,12 @@ class AppState extends ChangeNotifier {
           XrayConfigBuilder.exitLabel(ExitNode.values.byName(exit)),
         if (proxyMode) 'Proxy',
       ].join(' · '),
-      perAppMode: Platform.isWindows ? 'off' : device.perAppMode.name,
-      apps: Platform.isWindows ? const [] : device.perAppApps,
+      perAppMode: (Platform.isWindows || Platform.isMacOS)
+          ? 'off'
+          : device.perAppMode.name,
+      apps: (Platform.isWindows || Platform.isMacOS)
+          ? const []
+          : device.perAppApps,
       mtu: device.mtu,
       // Append-HTTP-proxy is removed from the VPN options.
       appendHttpProxy: false,
