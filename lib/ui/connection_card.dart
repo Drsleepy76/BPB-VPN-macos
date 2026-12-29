@@ -7,6 +7,7 @@ import '../models/settings.dart';
 import '../services/chain_proxy.dart';
 import '../services/xray/models.dart';
 import '../state/app_state.dart';
+import '../services/macos/platform.dart';
 import '../services/windows/platform.dart';
 import 'chip_menu.dart';
 import 'status_card.dart' show askAdmin;
@@ -286,7 +287,7 @@ class _ModeSelector extends StatelessWidget {
           .where(
             (v) =>
                 v !=
-                (Platform.isWindows
+                ((Platform.isWindows || Platform.isMacOS)
                     ? ConnectionVariant.browserDialer
                     : ConnectionVariant.sniSpoof),
           )
@@ -297,7 +298,9 @@ class _ModeSelector extends StatelessWidget {
         state.setVariant(v);
         if (v == ConnectionVariant.sniSpoof &&
             state.proxyMode &&
-            !await WindowsPlatform.isAdministrator() &&
+            !await (Platform.isMacOS
+                ? MacosPlatform.isAdministrator()
+                : WindowsPlatform.isAdministrator()) &&
             context.mounted) {
           await askAdmin(context, state);
         }
