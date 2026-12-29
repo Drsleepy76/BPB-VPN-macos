@@ -12,7 +12,7 @@ class AppUpdate {
   /// The release page.
   final String pageUrl;
 
-  /// Matching release download (APK or Windows archive), or null if none is published.
+  /// Matching release download (APK, Windows or macOS archive), or null if none is published.
   final String? downloadUrl;
 
   /// Backward-compatible Android name used by existing callers.
@@ -37,8 +37,8 @@ class UpdateException implements Exception {
 }
 
 /// Checks the repository's latest release (drafts and pre-releases aren't "latest") against
-/// the installed version. Android releases carry APKs per ABI; Windows releases carry a
-/// architecture-specific Windows ZIP archives.
+/// the installed version. Android releases carry APKs per ABI; Windows and macOS releases
+/// carry architecture-specific ZIP archives.
 class UpdateChecker {
   static const repository = 'bia-pain-bache/BPB-VPN';
   static const _latest =
@@ -48,7 +48,7 @@ class UpdateChecker {
   const UpdateChecker(this.client);
 
   /// The newer release, or null when [installed] is the latest. [abis]: the phone's, preferred
-  /// first. Windows passes `windows-x64` or `windows-arm64`.
+  /// first. Desktop passes e.g. `windows-x64` or `macos-arm64`.
   Future<AppUpdate?> check({
     required String installed,
     required List<String> abis,
@@ -83,7 +83,9 @@ class UpdateChecker {
     final assets = (json['assets'] as List? ?? const []).whereType<Map>();
     String? downloadUrl;
     for (final abi in abis) {
-      final suffix = abi.startsWith('windows-') ? '-$abi.zip' : '-$abi.apk';
+      final suffix = (abi.startsWith('windows-') || abi.startsWith('macos-'))
+          ? '-$abi.zip'
+          : '-$abi.apk';
       downloadUrl = assets
           .where((a) => '${a['name']}'.endsWith(suffix))
           .map((a) => '${a['browser_download_url']}')
