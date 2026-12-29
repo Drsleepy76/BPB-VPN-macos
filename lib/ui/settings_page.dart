@@ -201,7 +201,7 @@ class SettingsPage extends StatelessWidget {
                 min: 1280,
                 max: 9000,
               ),
-              if (!Platform.isWindows)
+              if (!Platform.isWindows && !Platform.isMacOS)
                 ListTile(
                   leading: const Icon(Symbols.apps_rounded),
                   title: const Text('Per-app proxy'),
@@ -237,7 +237,7 @@ class SettingsPage extends StatelessWidget {
                 icon: Symbols.fingerprint_rounded,
               ),
               if (state.worker != null) const _CustomDomainTile(),
-              if (Platform.isWindows)
+              if (Platform.isWindows || Platform.isMacOS)
                 ListTile(
                   leading: const Icon(Symbols.theater_comedy_rounded),
                   title: const Text('SNI Spoofing'),
@@ -675,7 +675,7 @@ class SettingsPage extends StatelessWidget {
           const SectionHeader('Import / Export'),
           SettingsCard(
             children: [
-              if (!Platform.isWindows)
+              if (!Platform.isWindows && !Platform.isMacOS)
                 const _ExportSettingsTile(download: false),
               const _ImportSettingsTile(),
               const _ExportSettingsTile(download: true),
@@ -1114,7 +1114,11 @@ class _MitmCaTileState extends State<_MitmCaTile> {
       if (saved != null) {
         messenger.showSnackBar(
           SnackBar(
-            content: Text(Platform.isWindows ? saved : 'Saved to $saved'),
+            content: Text(
+              (Platform.isWindows || Platform.isMacOS)
+                  ? saved
+                  : 'Saved to $saved',
+            ),
           ),
         );
       }
@@ -1735,7 +1739,7 @@ class _ExportSettingsTile extends StatelessWidget {
     title: Text(download ? 'Export settings' : 'Share settings'),
     subtitle: Text(
       download
-          ? (Platform.isWindows
+          ? ((Platform.isWindows || Platform.isMacOS)
                 ? 'Choose where to save the settings file'
                 : 'Save settings file to Downloads')
           : 'Send settings file to other users',
