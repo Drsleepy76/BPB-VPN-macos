@@ -7,12 +7,15 @@
     python3 scripts/build_psiphon.py android          (all three ABIs)
     python3 scripts/build_psiphon.py windows-x64
     python3 scripts/build_psiphon.py windows-arm64
+    python3 scripts/build_psiphon.py macos-arm64
+    python3 scripts/build_psiphon.py macos-x64
 
 Output goes to dist/psiphon/ (or the directory given with --out):
 
     android-<abi>  <abi>/libpsiphon.so, named so Android installs it next to the app's native
                    libraries, where it may be executed
     windows-<arch> windows-<arch>/bpb-psiphon.exe
+    macos-<arch>   macos-<arch>/bpb-psiphon
 
 For a local Android build use --out android/app/src/main/jniLibs.
 
@@ -44,7 +47,7 @@ GO_ARCH = {"x64": "amd64", "arm64": "arm64"}
 TARGETS = (
     ["android"]
     + [f"android-{abi}" for abi in ANDROID_ABIS]
-    + [f"windows-{arch}" for arch in GO_ARCH]
+    + [f"{os_name}-{arch}" for os_name in ("windows", "macos") for arch in GO_ARCH]
 )
 
 # -checklinkname=0: a pion dependency (wlynxg/anet) links into net internals, as in Psiphon's own
@@ -79,11 +82,16 @@ def build_android(abis, out_dir):
     return produced
 
 
-def build_windows(arch, out_dir):
-    output = out_dir / f"windows-{arch}" / "bpb-psiphon.exe"
+def build_desktop(os_name, arch, out_dir):
+    """Builds bpb-psiphon for a desktop OS ("windows" or "macos")."""
+    name = "bpb-psiphon.exe" if os_name == "windows" else "bpb-psiphon"
+    output = out_dir / f"{os_name}-{arch}" / name
     output.parent.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, CGO_ENABLED="0", GOOS="windows", GOARCH=GO_ARCH[arch], GOTOOLCHAIN=GO_TOOLCHAIN)
+    goos = "windows" if os_name == "windows" else "darwin"
+    env = dict(os.environ, CGO_ENABLED="0", GOOS=goos, GOARCH=GO_ARCH[arch], GOTOOLCHAIN=GO_TOOLCHAIN)
     run(BUILD + ["-o", str(output), "."], PSIPHON, env)
+    if os_name == "macos":
+        output.chmod(0o755)
     return [output]
 
 
@@ -100,7 +108,8 @@ def main():
     elif args.target.startswith("android-"):
         produced = build_android([args.target.removeprefix("android-")], out_dir)
     else:
-        produced = build_windows(args.target.removeprefix("windows-"), out_dir)
+        os_name, arch = args.target.rsplit("-", 1)
+        produced = build_desktop(os_name, arch, out_dir)
     run(["go", "version"], PSIPHON, dict(os.environ, GOTOOLCHAIN=GO_TOOLCHAIN))
     for path in produced:
         print(f"{path} ({path.stat().st_size:,} bytes)")
