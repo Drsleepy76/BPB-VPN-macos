@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetches Tor Project's official expert bundles for Android or Windows."""
+"""Fetches Tor Project's official expert bundles for Android, Windows or macOS."""
 
 import argparse
 import shutil
@@ -27,6 +27,11 @@ WINDOWS_REQUIRED_FILES = (
     "data/geoip6",
     "docs/tor.txt",
     "docs/lyrebird.txt",
+)
+
+# Same layout as the Windows bundle, without the .exe suffixes.
+MACOS_REQUIRED_FILES = tuple(
+    name.removesuffix(".exe") for name in WINDOWS_REQUIRED_FILES
 )
 
 
@@ -68,11 +73,17 @@ def fetch_android() -> None:
         )
 
 
-def fetch_windows(arch: str) -> None:
-    # Tor does not publish a Windows ARM64 expert bundle; Windows 11 ARM64 can run this x64 bundle.
-    bundle_arch = "x86_64"
-    filename = f"tor-expert-bundle-windows-{bundle_arch}-{VERSION}.tar.gz"
-    build = ROOT / "build/windows" / arch
+def fetch_desktop(platform: str, arch: str) -> None:
+    if platform == "windows":
+        # Tor does not publish a Windows ARM64 expert bundle; Windows 11 ARM64 can run this
+        # x64 bundle.
+        bundle_arch = "x86_64"
+        required = WINDOWS_REQUIRED_FILES
+    else:
+        bundle_arch = {"arm64": "aarch64", "x64": "x86_64"}[arch]
+        required = MACOS_REQUIRED_FILES
+    filename = f"tor-expert-bundle-{platform}-{bundle_arch}-{VERSION}.tar.gz"
+    build = ROOT / "build" / platform / arch
     tor_dir = build / "dependencies/tor-expert"
     archive = build / filename
 
@@ -83,23 +94,23 @@ def fetch_windows(arch: str) -> None:
 
     extract_tar_gz(archive, tor_dir)
 
-    for rel in WINDOWS_REQUIRED_FILES:
+    for rel in required:
         if not (tor_dir / rel).is_file():
             sys.exit(f"Missing Tor bundle file: {rel}")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("platform", choices=("android", "windows"))
-    parser.add_argument("arch", nargs="?", choices=("x64", "arm64"), help="Windows only")
+    parser.add_argument("platform", choices=("android", "windows", "macos"))
+    parser.add_argument("arch", nargs="?", choices=("x64", "arm64"), help="Windows and macOS only")
 
     args = parser.parse_args()
     if args.platform == "android":
         fetch_android()
     elif args.arch:
-        fetch_windows(args.arch)
+        fetch_desktop(args.platform, args.arch)
     else:
-        parser.error("windows requires an arch: x64 or arm64")
+        parser.error(f"{args.platform} requires an arch: x64 or arm64")
 
 
 if __name__ == "__main__":
