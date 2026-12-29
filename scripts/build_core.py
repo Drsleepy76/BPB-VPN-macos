@@ -4,19 +4,24 @@
     python3 scripts/build_core.py android
     python3 scripts/build_core.py windows-x64
     python3 scripts/build_core.py windows-arm64
+    python3 scripts/build_core.py macos-arm64
+    python3 scripts/build_core.py macos-x64
 
 Output goes to dist/core/ (or the directory given with --out):
 
     android        core.aar
     windows-<arch> windows-<arch>/bpb-core.exe, wintun.dll, wintun-LICENSE.txt
+    macos-<arch>   macos-<arch>/bpb-core
 
 For a local Android build use --out android/app/libs.
 
 Android needs Go (the version in core/go.mod), the Android SDK (ANDROID_HOME or
 ANDROID_SDK_ROOT), an NDK (ANDROID_NDK_HOME, else the newest in the SDK) and a JDK (JAVA_HOME,
-or javac on PATH); gomobile is installed at the version pinned in core/go.mod. Windows needs Go
-and network access: the executable is pure Go, so either architecture builds on any OS, and
-Wintun, which it loads at run time, is downloaded and checked against a pinned SHA-256.
+or javac on PATH); gomobile is installed at the version pinned in core/go.mod. Windows and macOS need Go: the
+executable is pure Go (CGO disabled), so either architecture builds on any OS. Windows also
+needs network access for Wintun, which it loads at run time and which is downloaded and
+checked against a pinned SHA-256. macOS has no Wintun equivalent to bundle: TUN mode there
+uses the system's utun devices (see PORTING_MACOS.md).
 """
 
 import argparse
@@ -32,7 +37,7 @@ from buildutil import ROOT, android_env, exe, run
 CORE = ROOT / "core"
 DEFAULT_OUT = ROOT / "dist" / "core"
 GO_ARCH = {"x64": "amd64", "arm64": "arm64"}
-TARGETS = ["android"] + [f"windows-{arch}" for arch in GO_ARCH]
+TARGETS = ["android"] + [f"{os_name}-{arch}" for os_name in ("windows", "macos") for arch in GO_ARCH]
 
 WINTUN_VERSION = "0.14.1"
 WINTUN_URL = f"https://www.wintun.net/builds/wintun-{WINTUN_VERSION}.zip"
@@ -102,13 +107,18 @@ def fetch_wintun(arch, out_dir):
     return produced
 
 
-def build_windows(arch, out_dir):
-    package = out_dir / f"windows-{arch}"
+def build_desktop(os_name, arch, out_dir):
+    """Builds bpb-core for a desktop OS ("windows" or "macos")."""
+    package = out_dir / f"{os_name}-{arch}"
     package.mkdir(parents=True, exist_ok=True)
-    core = package / "bpb-core.exe"
-    env = dict(os.environ, CGO_ENABLED="0", GOOS="windows", GOARCH=GO_ARCH[arch])
+    core = package / ("bpb-core.exe" if os_name == "windows" else "bpb-core")
+    goos = "windows" if os_name == "windows" else "darwin"
+    env = dict(os.environ, CGO_ENABLED="0", GOOS=goos, GOARCH=GO_ARCH[arch])
     run(["go", "build", "-trimpath", "-ldflags", "-s -w -buildid=", "-o", str(core), "./cmd/bpb-core"], CORE, env)
-    return [core] + fetch_wintun(arch, package)
+    if os_name == "windows":
+        return [core] + fetch_wintun(arch, package)
+    core.chmod(0o755)
+    return [core]
 
 
 def main():
@@ -122,7 +132,8 @@ def main():
     if args.target == "android":
         produced = build_android(out_dir)
     else:
-        produced = build_windows(args.target.removeprefix("windows-"), out_dir)
+        os_name, arch = args.target.rsplit("-", 1)
+        produced = build_desktop(os_name, arch, out_dir)
     run(["go", "version"], CORE)
     for path in produced:
         print(f"{path} ({path.stat().st_size:,} bytes)")
